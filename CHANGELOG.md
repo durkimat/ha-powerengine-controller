@@ -2,6 +2,17 @@
 
 Every release lists **Behaviour changes** (anything that changes what PowerEngine does to your system) first.
 
+## 0.9.236 (beta)
+
+### Behaviour changes
+
+- **"Check for updates" now finds a new release under Home Assistant's Marketplace.** It asks the Marketplace to fetch PowerEngine's releases from GitHub again, as its own "Refresh information" does. Before, the button could say you were up to date for a release the Marketplace had not looked for yet. The Update button does the same before it installs.
+- If the Marketplace refuses the check (GitHub's rate limit, for example), "Check for updates" says why. The Update button carries on with what is already known.
+
+### Other
+
+- Card only: no Home Assistant restart is needed; reload the page after the update.
+
 ## 0.9.235 (beta)
 
 ### Behaviour changes
