@@ -40,7 +40,7 @@ def big_value_result(now, reason_len=220, items=24):
 
 class BigStubForecast:
     def build(self, inp_, settings, learned=None):
-        return forecast(inp_.now, [segment(inp_.now)])
+        return forecast(inp_.now, [segment(inp_.now, import_p=inp_.readings.import_rate * 100)])
 
 
 class BigStubValue:

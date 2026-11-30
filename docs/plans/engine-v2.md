@@ -152,7 +152,7 @@ v2 needs **no new entity roles**.
 |---|---|---|
 | `sample_s` | 10 s | How often the power and level readings are sampled to check guards and drift. **Reading** on a tick is fine; **deciding** is not tied to it |
 | `debounce_s` | 20 s | A changed reading must persist this long before it becomes an event (sign of net load, price "now" changing to unavailable and back) |
-| `car_start_debounce_s` | 60 s | The car must report charging this long before "car charging" is an event (the car-wake blips are 15 to 70 s) |
+| `car_start_debounce_s` | 0 s | The car must report charging this long before "car charging" is an event. Was 60 s for the car-wake blips (15 to 70 s); 0 since 0.9.235, as the battery fed the car meanwhile and a blip costs little under RAM control |
 | `car_stop_debounce_s` | 30 s | The car must report not charging this long before "car stopped" |
 | `stale_after_s` | 180 s | A missing required reading becomes a "data missing" event only after this (replaces v1's data-gap bridge) |
 | `soc_filter_gain` | 0.05 per sample | How quickly the filtered level is pulled to the reported one (below) |
@@ -499,7 +499,7 @@ battery is refilled when the value curve says it is worth it, like any other cha
 | 2 | Grid event in progress, `events` on | **Forced Export** at the event's power | Down to the **hard floor**, not the owner's reserve (two floors, below) |
 | 3 | Owner's override | **Forced** to the override's mode | Same choices and periods as v1's override; the owner's reserve still applies to Self-use and Export; Charge stops at its target with hysteresis |
 | 4 | Free-power session | **Forced Charge** to 100% | |
-| 5 | Car charging (debounced), `house_load_includes_ev` | Allowed: **Hold, Charge** only | The battery never feeds the car |
+| 5 | Car charging, `house_load_includes_ev`. Cheap (live price at or below `charge_max_import_p`; with that off, the overnight window or a smart slot) and no free-power session: forced **Charge** to `charge_ceiling_soc`, then Hold (above the reserve rule, below the override). Otherwise allowed: **Hold, Charge** only | The battery never feeds the car, and fills while it is cheap |
 | 6 | Level at or below the owner's reserve (outside a grid event) | No discharge mode (Self-use becomes Hold, no Export) | Applies to **every** discharge mode except a grid event (fixes F5, F12) |
 | 7 | Otherwise | Self-use, Hold, Charge; Export if `arbitrage` is on | |
 

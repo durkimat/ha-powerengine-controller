@@ -130,7 +130,7 @@ def test_the_learned_offset_moves_the_target():
 
 # ---- the car (B6) ------------------------------------------------------------------------------
 def test_a_car_blip_of_under_a_minute_gives_no_event():                                  # B6
-    o = Observer(SETTINGS)
+    o = Observer(V2Settings(car_start_debounce_s=60))
     o.update(inp(T0, ev_plug="Connected"), None, None)
     res = run(o, T0 + timedelta(seconds=10), 50, ev_plug="Charging", ev_power=7000.0)
     res += run(o, T0 + timedelta(seconds=70), 120, ev_plug="Connected", ev_power=0.0)
@@ -139,7 +139,7 @@ def test_a_car_blip_of_under_a_minute_gives_no_event():                         
 
 
 def test_a_five_minute_charge_gives_start_after_a_minute_and_stop_after_thirty_seconds():
-    o = Observer(SETTINGS)
+    o = Observer(V2Settings(car_start_debounce_s=60))
     o.update(inp(T0, ev_plug="Connected"), None, None)
     res = run(o, T0 + timedelta(seconds=10), 300, ev_plug="Charging", ev_power=7000.0)
     start = [t for t, ob in res if any(e.kind == "car_start" for e in ob.events)]
@@ -149,6 +149,13 @@ def test_a_five_minute_charge_gives_start_after_a_minute_and_stop_after_thirty_s
     stop = [t for t, ob in res if any(e.kind == "car_stop" for e in ob.events)]
     assert len(stop) == 1 and 25 <= (stop[0] - end).total_seconds() <= 50
     assert not res[-1][1].car_charging
+
+
+def test_by_default_the_car_counts_as_soon_as_it_charges():
+    o = Observer(SETTINGS)
+    o.update(inp(T0, ev_plug="Connected"), None, None)
+    ob = o.update(inp(T0 + timedelta(seconds=10), ev_plug="Charging", ev_power=7000.0), None, None)
+    assert ob.car_charging and [e.kind for e in ob.events if e.kind == "car_start"] == ["car_start"]
 
 
 def test_the_car_is_trusted_on_the_first_tick():

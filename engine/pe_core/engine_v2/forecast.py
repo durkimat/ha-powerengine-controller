@@ -30,6 +30,7 @@ from ..forecast import SLOT, _solar_points, build_slots, slot_start
 from ..names import N
 from ..parsing import Window
 from ..tariff import tod
+from .rules import PRICE_EPS_P, live_price_p
 from .settings import V2Settings
 from .types import CHARGE, EXPORT, HOLD, SELF_USE, Forecast, Segment, Spread, StepInput
 
@@ -196,7 +197,14 @@ def build(inp: StepInput, settings: V2Settings, learned: dict | None = None) -> 
         std = _standard_rate(rates, a, tz_, slot.price)
         std = std * 100 if std is not None else price
         import_p, slot_import, prob = price, None, None
-        if flagged and price < std - 1e-6:
+        live = live_price_p(r, now) if a < hh_end else None
+        if live is not None and abs(live - price) >= PRICE_EPS_P:
+            # the tariff's price now differs from the published one (a new smart slot): it is what is being paid
+            if live < std - 1e-6:
+                import_p, slot_import, prob = std, live, 1.0
+            else:
+                import_p = live
+        elif flagged and price < std - 1e-6:
             import_p = std
             if disp is not None and inp.slots_whole_house:
                 slot_import = price

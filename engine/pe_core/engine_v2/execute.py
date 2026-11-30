@@ -15,12 +15,12 @@ plus a grace) raises an event so the plan is looked at again; it never stops a m
 from __future__ import annotations
 
 import json
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, fields, replace
 from datetime import datetime, timedelta, timezone
 
 from .. import decide as v1d
 from ..names import N, current
-from .rules import LEVEL_BAND_PCT
+from .rules import LEVEL_BAND_PCT, planned_price_p, price_unplanned
 from .settings import V2Settings
 from .types import (
     CHARGE,
@@ -181,7 +181,12 @@ class Executor:
             return _Pick(SELF_USE, "no_lines", "The live comparison could not be made: the battery stays on self-use",
                          forced=True)
         mode, target = self._follow(now, lim, vr, ln, level, facts)
-        return self._pick_for(mode, lim, ln, target)
+        pick = self._pick_for(mode, lim, ln, target)
+        seg = next((g for g in vr.forecast.segments if g.start <= now < g.end), None)
+        if seg is not None and not seg.free and price_unplanned(seg, ln.import_p):
+            pick = replace(pick, why=f"{pick.why}. Waiting for new prices: the plan still has "
+                                     f"{planned_price_p(seg):.2f}p for now")
+        return pick
 
     def _follow(self, now: datetime, lim: Limits, vr: ValueResult, ln: Lines, level: float,
                 facts: BatteryFacts) -> tuple[str, float | None]:
@@ -274,6 +279,8 @@ class Executor:
             return _Pick(lim.forced, "override", f"{why0}: {what}", forced=True,
                          power_w=_w(lim.discharge_cap_kw) if lim.forced == EXPORT else None,
                          target_soc=lim.floor_soc if lim.forced == EXPORT else None)
+        if lim.forced == CHARGE and lim.rule == "car_charge":
+            return self._forced_charge(lim, level, "car", f"{why0}, up to {lim.ceiling_soc:.0f}%")
         if lim.forced == CHARGE:
             return self._forced_charge(lim, level, "override", f"{why0}: charging to {lim.ceiling_soc:.0f}%")
         return _Pick(SELF_USE, "no_lines", "No rule fits: the battery stays on self-use", forced=True)
@@ -313,8 +320,10 @@ class Executor:
             return _Pick(SELF_USE, "value", why)
         # hold
         if lim.rule == "car":
+            cap = self.s.charge_max_import_p
+            dear = f", above your highest price to charge at ({cap:g}p)" if 0 < cap < imp else ""
             return _Pick(HOLD, "car", f"The car is charging: the battery holds and the grid covers house and car at "
-                                      f"{imp:.2f}p")
+                                      f"{imp:.2f}p{dear}")
         if lim.rule == "reserve":
             return _Pick(HOLD, "reserve", f"{lim.reason}: the grid covers the house at {imp:.2f}p")
         if self.dec is not None and self.dec.get("reached"):
@@ -406,7 +415,7 @@ class Executor:
         end, until = self._expected_end(vr, now, mode)
         if facts is not None and mode in (CHARGE, EXPORT):
             end = self._finish(vr, now, level, facts)
-        if mode == HOLD and self._car_on():                # the car is what holds the battery, so its end is the exit
+        if mode in (HOLD, CHARGE) and self._car_on():      # the car decides what the battery does: its end is the exit
             out.append(Exit("car", "The car stops charging", None))
         if mode == CHARGE and self.target_soc is not None:
             out.append(Exit("level", f"The battery reaches {self.target_soc:.0f}%", end))

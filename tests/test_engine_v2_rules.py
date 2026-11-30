@@ -251,3 +251,41 @@ def test_the_price_limit_leaves_free_power_events_and_overrides_alone():
     sit = Situation(active=True, override=Override("grid_charge", T0 + timedelta(hours=1), T0))
     assert now_limits(situation=sit, settings=CAP15, seg=dear).forced == CHARGE
     assert now_limits(car=True, settings=CAP15, seg=dear).allowed == {HOLD}   # the car holds the battery
+
+
+# ---- the car at a cheap rate: charge to the highest grid charge, then hold -----------------------
+CAPPED = V2Settings(charge_max_import_p=15.0, charge_ceiling_soc=95)
+
+
+def test_the_car_at_a_cheap_live_price_forces_a_charge_even_when_the_plan_still_has_the_dear_one():
+    # 30 Nov 20:00: the slot's 6.66p was live while the plan's segment still said 28.84p
+    lim = now_limits(level=14.0, car=True, settings=CAPPED, seg=segment(T0, import_p=28.84), import_rate=0.0666)
+    assert lim.forced == CHARGE and lim.rule == "car_charge" and lim.ceiling_soc == 95
+
+
+def test_the_car_at_a_dear_price_still_only_holds_or_charges():
+    lim = now_limits(level=50.0, car=True, settings=CAPPED, seg=segment(T0, import_p=28.84), import_rate=0.2884)
+    assert lim.forced is None and lim.allowed == {HOLD} and lim.rule == "car"
+
+
+def test_the_car_at_a_cheap_rate_beats_the_reserve():
+    lim = now_limits(level=12.0, car=True, settings=CAPPED, import_rate=0.07)
+    assert lim.forced == CHARGE
+
+
+def test_with_no_highest_price_the_car_charges_the_battery_only_at_cheap_times():
+    s = V2Settings(charge_max_import_p=0)
+    assert now_limits(car=True, settings=s, seg=segment(T0, overnight=True), import_rate=0.07).forced == CHARGE
+    assert now_limits(car=True, settings=s, seg=segment(T0), import_rate=0.30).forced is None
+    assert now_limits(car=True, settings=s, seg=None, import_rate=0.30).forced is None
+
+
+def test_the_plan_applies_the_same_car_rule_to_the_running_half_hour():
+    cheap = segment(T0, import_p=28.84, slot_prob=1.0, slot_import_p=6.66, car_kw=7.0)
+    assert rules.limits_for(cheap, BatteryFacts(), CAPPED).forced == CHARGE
+    assert rules.limits_for(segment(T0, import_p=28.84, car_kw=7.0), BatteryFacts(), CAPPED).forced is None
+
+
+def test_an_override_still_wins_over_the_car_rule():
+    sit = Situation(active=True, override=Override("hold", None, T0))
+    assert now_limits(car=True, settings=CAPPED, situation=sit, import_rate=0.07).forced == HOLD
