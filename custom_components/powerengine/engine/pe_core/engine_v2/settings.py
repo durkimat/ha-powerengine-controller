@@ -97,7 +97,7 @@ SETTINGS: dict[str, tuple] = {
                                 "How quickly old days stop counting."),
     "scenario_prior_days": ('number', 7, 0, 60, 'days', 'Learning: weight of the starting values',
                  'The starting weights count as this many days of experience.'),
-    "car_start_debounce_s": ('int', 60, 0, 600, 's', 'Car start debounce',
+    "car_start_debounce_s": ('int', 0, 0, 600, 's', 'Car start debounce',
                  'The car must report charging this long before it counts.'),
     "car_stop_debounce_s": ("int", 30, 0, 600, "s", "Car stop debounce",
                             "The car must report not charging this long before it counts as stopped."),
@@ -105,7 +105,7 @@ SETTINGS: dict[str, tuple] = {
                       "A required reading missing for this long counts as missing data."),
     "soc_filter_gain": ('number', 0.05, 0.001, 1, '', 'Battery level filter gain',
                  'How fast the filtered battery level follows the reading.'),
-    "price_churn_hold_s": ('int', 60, 0, 300, 's', 'Price churn hold',
+    "price_churn_hold_s": ('int', 0, 0, 300, 's', 'Price churn hold',
                  'A smart-slot change and a price change wait this long for each other, so one re-plan sees both.'),
     "sample_s": ("int", 10, 5, 60, "s", "Sample interval",
                  "How often the readings are checked against the conditions. A change takes effect when PowerEngine "
@@ -172,11 +172,11 @@ class V2Settings:
     learn_soc_offset: bool = True
     scenario_half_life_days: float = 14
     scenario_prior_days: float = 7
-    car_start_debounce_s: int = 60
+    car_start_debounce_s: int = 0
     car_stop_debounce_s: int = 30
     stale_after_s: int = 180
     soc_filter_gain: float = 0.05
-    price_churn_hold_s: int = 60
+    price_churn_hold_s: int = 0
     sample_s: int = 10
     preview_when_v1: bool = True
 

@@ -91,6 +91,7 @@ def test_a_running_window_is_certain_now_and_a_chance_for_the_half_hours_still_t
     inp.readings.dispatches = [Window(at(23, 0), at(1, 0, day=1), 0.0)]
     inp.slot_certainty = lambda start, seen: 0.2
     inp.slot_hold = lambda: 0.8
+    inp.readings.import_rate = CHEAP                     # in the slot, so that is the live price
     fc = F.build(inp, ST)
     inside = [s for s in fc.segments if s.slot_prob is not None]
     assert inside[0].start == now and inside[0].slot_prob == 1.0          # the half-hour in progress
@@ -291,8 +292,28 @@ def test_a_day_that_is_cheap_all_through_still_has_a_standard_rate_for_its_smart
     inp.readings.dispatches = [Window(at(12, 0), at(3, 0, day=1), 0.0)]
     inp.slot_certainty = lambda start, seen: 0.2
     inp.slot_hold = lambda: 0.8
+    inp.readings.import_rate = CHEAP                     # in the slot, so that is the live price
     fc = F.build(inp, ST)
     inside = [s for s in fc.segments if s.slot_prob is not None]
     assert inside and inside[0].start == now and inside[0].slot_prob == 1.0
     assert all(s.slot_prob == pytest.approx(0.8) for s in inside[1:])
     assert all(s.slot_import_p == pytest.approx(6.99) and s.import_p == pytest.approx(30.28) for s in inside[1:])
+
+
+def test_a_new_slot_prices_the_half_hour_in_progress_from_the_live_price_before_the_rates_catch_up():
+    now = at(20, 0) + timedelta(seconds=10)
+    inp = make(now)                                        # the published rates are all still the standard one
+    inp.readings.import_rate = CHEAP
+    fc = F.build(inp, ST)
+    assert (fc.segments[0].import_p, fc.segments[0].slot_import_p) in ((pytest.approx(30.28), pytest.approx(6.99)),)
+    assert fc.segments[0].slot_prob == 1.0
+    later = next(s for s in fc.segments if s.start == at(20, 30))
+    assert later.import_p == pytest.approx(30.28) and later.slot_prob is None
+
+
+def test_a_live_price_still_showing_the_last_half_hour_is_not_believed():
+    now = at(6, 0) + timedelta(seconds=40)
+    inp = make(now, cheap=set(range(12)))                  # cheap until 06:00
+    inp.readings.import_rate = CHEAP                       # the live price entity has not moved on yet
+    fc = F.build(inp, ST)
+    assert fc.segments[0].import_p == pytest.approx(30.28) and fc.segments[0].slot_prob is None

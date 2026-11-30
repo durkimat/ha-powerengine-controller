@@ -25,7 +25,9 @@ class StubForecast:
         self.learned = learned
         if self.fail:
             raise ValueError("the forecast broke")
-        return forecast(inp_.now, [segment(inp_.now + timedelta(minutes=30 * i)) for i in range(-1, 12)])
+        live = inp_.readings.import_rate
+        price = {} if live is None else {"import_p": live * 100}  # as the real forecast does
+        return forecast(inp_.now, [segment(inp_.now + timedelta(minutes=30 * i), **price) for i in range(-1, 12)])
 
 
 class StubValue:
@@ -147,8 +149,9 @@ def test_new_prices_revalue_once_after_the_batch_window(stubs):
     new = [Window(T0 - timedelta(hours=12) + timedelta(minutes=30 * i), T0 - timedelta(hours=12)
                   + timedelta(minutes=30 * (i + 1)), 0.25) for i in range(96)]
     outs = run(eng, 10, 120, rates=new, import_rate=0.25)
-    assert sum(o.revalued for o in outs) == 1 and v.solves == 2
-    assert v.because[-1] == "New prices published"
+    # at once for the price being paid now, then once for the published rates
+    assert sum(o.revalued for o in outs) == 2 and v.solves == 3
+    assert v.because[-2:] == ["The live price changed", "New prices published"]
 
 
 def test_a_settings_change_revalues_and_reaches_every_layer(stubs):

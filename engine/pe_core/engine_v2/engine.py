@@ -16,6 +16,7 @@ from dataclasses import replace
 from datetime import datetime, timezone
 
 from .. import decide as v1d
+from ..forecast import slot_start
 from . import eventcharge, rules
 from .execute import Executor
 from .learning import Learner
@@ -65,6 +66,7 @@ class EngineV2:
         self.profile: str | None = None            # the settings profile in use (set by the app), on journal rows
         self._forced_reason: str | None = None
         self._retry_at: float | None = None
+        self._repriced: tuple | None = None         # the (segment, live price) already re-planned for
 
     # ---- settings -------------------------------------------------------------------------------
     def update_settings(self, settings: V2Settings) -> None:
@@ -108,6 +110,9 @@ class EngineV2:
 
         # --- revalue? ---
         level = obs.level_filtered if obs.level_filtered is not None else obs.level_reported
+        unplanned = self._unplanned_price(now, r)
+        if unplanned is not None:
+            events.append(unplanned)
         reason = self.triggers.due(now, tuple(events), self.last_value_at)
         if reason is None and self._forced_reason:
             reason = self._forced_reason
@@ -167,6 +172,21 @@ class EngineV2:
             self.journal_rows.append(row)
         return StepOutput(decision=decision, mode=mode, value=self.vr, observation=obs, events=tuple(events),
                           revalued=revalued, mode_changed=changed, journal=tuple(rows))
+
+    def _unplanned_price(self, now: datetime, r) -> Event | None:
+        """The live price isn't what the plan has for now (a smart slot just given, ahead of the published rates):
+        plan again at once rather than wait for them. Asked once for each price in a half-hour."""
+        if self.vr is None or r.free_active:
+            return None
+        seg = next((g for g in self.vr.forecast.segments if g.start <= now < g.end), None)
+        live = rules.live_price_p(r, now)
+        if seg is None or seg.free or live is None or not rules.price_unplanned(seg, live):
+            return None
+        key = (slot_start(now), round(live, 2))
+        if key == self._repriced:
+            return None
+        self._repriced = key
+        return Event(now, "price_unplanned", f"The import price is now {live:.2f}p, not the planned one")
 
     # ---- the revalue ----------------------------------------------------------------------------
     def _revalue(self, inp: StepInput, level: float, reason: str, rows: list) -> tuple[bool, float | None]:

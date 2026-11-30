@@ -7,6 +7,8 @@ forecast), so the plan (layer 3) and the live decision (layer 5) can never disag
   grid event in progress   forced EVENT, down to the battery's hard floor plus a margin (not the owner's reserve)
   manual override          forced to its mode (Self-use and Export keep the reserve; Charge stops at the ceiling)
   free power               forced FREE (charge to 100%); with `free_arbitrage` Charge or Export, up to 100%
+  car charging, cheap      forced Charge up to the highest grid charge, then Hold. Cheap: the live price is at or
+                           below `charge_max_import_p` (with that off: the overnight window or a smart slot)
   car charging             only Hold and Charge: the battery never feeds the car
   `hold_only_car_reserve`  Hold is allowed only for the car and the reserve (below)
   level at the reserve     no discharge mode (every one of them, except a grid event)
@@ -18,6 +20,9 @@ Active, Passive and Pause are not rules here: v2 always decides, and `Situation.
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta
+
+from ..forecast import SLOT, slot_start
 from ..override import describe
 from .settings import V2Settings
 from .types import (
@@ -36,6 +41,8 @@ from .types import (
 )
 
 LEVEL_BAND_PCT = 1.0          # points: the reserve, once reached, holds until the level is this far above it
+PRICE_LAG = timedelta(seconds=90)   # after a half-hour starts, the live price may still be the last one
+PRICE_EPS_P = 0.05            # p/kWh: prices this close are the same
 
 # v1's override modes (decide.py action words) -> v2 modes
 OVERRIDE_MODE = {"self_use": SELF_USE, "hold": HOLD, "grid_charge": CHARGE, "export": EXPORT}
@@ -44,6 +51,44 @@ OVERRIDE_MODE = {"self_use": SELF_USE, "hold": HOLD, "grid_charge": CHARGE, "exp
 def event_floor(facts: BatteryFacts, settings: V2Settings) -> float:
     """Where a grid event stops: the hard floor plus the margin, so the battery's own cut-off never ends it."""
     return min(100.0, facts.hard_floor_soc + settings.hard_floor_margin_pct)
+
+
+def _published_p(rates, t: datetime) -> float | None:
+    w = next((w for w in rates or [] if w.value is not None and w.start <= t < w.end), None)
+    return None if w is None else w.value * 100
+
+
+def live_price_p(readings, now: datetime) -> float | None:
+    """The live import price (p/kWh) where it can be trusted for the half-hour in progress, else None. The tariff's
+    live price changes before its published rates do (a new smart slot), so it is the better guide. Just after a
+    half-hour starts it may still show the last one's: a price that is the previous half-hour's published one, and not
+    this one's, is not trusted for PRICE_LAG."""
+    if readings.import_rate is None:
+        return None
+    live = readings.import_rate * 100
+    start = slot_start(now)
+    if now - start < PRICE_LAG:
+        before = _published_p(readings.rates, start - SLOT / 2)
+        current = _published_p(readings.rates, now)
+        if before is not None and current is not None and abs(live - before) < PRICE_EPS_P \
+                and abs(current - before) >= PRICE_EPS_P:
+            return None
+    return live
+
+
+def planned_price_p(seg: Segment) -> float:
+    """The price the plan takes as the segment's own: a certain smart slot's price, else the price without one."""
+    if seg.slot_prob is not None and seg.slot_prob >= 1 and seg.slot_import_p is not None:
+        return seg.slot_import_p
+    return seg.import_p
+
+
+def price_unplanned(seg: Segment, live_p: float) -> bool:
+    """Is the live price one the plan doesn't have for this segment, with a smart slot or without?"""
+    known = [planned_price_p(seg)]                          # a certain slot has the one price; a possible one, two
+    if seg.slot_prob is not None and seg.slot_prob < 1 and seg.slot_import_p is not None:
+        known.append(seg.slot_import_p)
+    return all(abs(live_p - p) >= PRICE_EPS_P for p in known)
 
 
 def normal_floor(facts: BatteryFacts, settings: V2Settings) -> float:
@@ -72,7 +117,8 @@ def caps(facts: BatteryFacts, charge_factor: float = 1.0, house_kw: float | None
 def _core(settings: V2Settings, facts: BatteryFacts, *, event: bool, manual: str | None, free: bool, car: bool,
           level: float | None, charge_factor: float, house_kw: float | None, solar_kw: float | None, car_kw: float,
           reserve_latched: bool = False, override_text: str = "", cheap: bool = True,
-          price_p: float | None = None, event_charge_to: float | None = None) -> Limits:
+          price_p: float | None = None, event_charge_to: float | None = None,
+          now_p: float | None = None, cheap_time: bool = False) -> Limits:
     s = settings
     floor = normal_floor(facts, s)
     ceiling = float(s.charge_ceiling_soc)
@@ -92,6 +138,15 @@ def _core(settings: V2Settings, facts: BatteryFacts, *, event: bool, manual: str
     if free and s.free_power and not s.free_arbitrage:
         return Limits(allowed=frozenset(), forced=FREE, floor_soc=floor, ceiling_soc=100.0, rule="free",
                       reason="Free-power session: the battery charges to 100%", **common)
+    if car and not (free and s.free_power):
+        # the car is drawing at a cheap rate: charge the battery too, as far as the highest grid charge allows
+        cheap_now = now_p <= s.charge_max_import_p + 1e-9 if s.charge_max_import_p > 0 and now_p is not None \
+            else s.charge_max_import_p <= 0 and cheap_time
+        if cheap_now:
+            at = f" at {now_p:.2f}p" if now_p is not None else ""
+            return Limits(allowed=frozenset({CHARGE}), forced=CHARGE, floor_soc=floor, ceiling_soc=ceiling,
+                          rule="car_charge", reason=f"The car is charging at a cheap rate{at}: the battery charges too",
+                          **common)
     if event_charge_to is not None:                 # a dear charge for an announced event, up to the level it needs
         ceiling = max(floor, min(ceiling, event_charge_to))
     allowed = {SELF_USE, HOLD, CHARGE}
@@ -152,13 +207,18 @@ def limits_now(situation: Situation, obs: Observation, seg: Segment | None, fact
     level = obs.level_filtered if obs.level_filtered is not None else obs.level_reported
     car_kw = (r.ev_power or 0.0) / 1000.0 if (obs.car_charging and r.ev_power) else (
         facts.ev_charger_kw if obs.car_charging else 0.0)
-    return _core(settings, facts,
+    price = live_price_p(r, obs.now)  # the car rule goes by what is being paid now
+    if price is None:
+        price = _cheapest_p(seg)
+    car_on = obs.car_charging and situation.house_load_includes_ev
+    return _core(settings, facts, now_p=price,
                  event=r.axle_state() == "active", manual=manual, free=r.free_state() == "active",
-                 car=obs.car_charging and situation.house_load_includes_ev, level=level,
+                 car=car_on, level=level,
                  charge_factor=seg.charge_factor if seg is not None else 1.0,
                  house_kw=(r.house_power or 0.0) / 1000.0 if r.house_power is not None else None,
                  solar_kw=(r.solar_power or 0.0) / 1000.0, car_kw=car_kw,
                  reserve_latched=reserve_latched, override_text=text, cheap=_cheap(seg), price_p=_cheapest_p(seg),
+                 cheap_time=seg is not None and _cheap(seg),
                  event_charge_to=seg.event_charge_to if seg is not None else None)
 
 
@@ -166,7 +226,8 @@ def limits_for(seg: Segment, facts: BatteryFacts, settings: V2Settings, *,
                house_load_includes_ev: bool = True) -> Limits:
     """The same rules for a future segment, from the forecast (no live level: the reserve is a floor in the physics)."""
     hours = seg.hours or 1e-9
-    return _core(settings, facts, event=seg.event, manual=seg.manual, free=seg.free,
+    return _core(settings, facts, now_p=planned_price_p(seg), event=seg.event, manual=seg.manual, free=seg.free,
                  car=seg.car_kw > 0 and house_load_includes_ev, level=None, charge_factor=seg.charge_factor,
                  house_kw=seg.load_kwh.mid / hours, solar_kw=seg.solar_kwh.mid / hours, car_kw=seg.car_kw,
-                 cheap=_cheap(seg), price_p=_cheapest_p(seg), event_charge_to=seg.event_charge_to)
+                 cheap=_cheap(seg), price_p=_cheapest_p(seg), event_charge_to=seg.event_charge_to,
+                 cheap_time=_cheap(seg))

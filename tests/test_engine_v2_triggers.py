@@ -124,7 +124,7 @@ def test_state_is_json_safe_and_restores_the_pending_batch():
 
 
 def test_a_slot_change_and_a_price_change_wait_the_churn_hold_for_each_other_and_run_one_replan():
-    t = Triggers(V2Settings())                                       # price_churn_hold_s 60
+    t = Triggers(V2Settings(price_churn_hold_s=60))                                       
     assert t.due(at(0), (ev("slots_changed"),), at(-60)) is None
     assert t.due(at(30), (), at(-60)) is None                        # past the 10 s batch window: still held
     assert t.due(at(35), (ev("prices_published", 35),), at(-60)) is None
@@ -135,11 +135,11 @@ def test_a_slot_change_and_a_price_change_wait_the_churn_hold_for_each_other_and
 
 
 def test_the_churn_hold_never_delays_urgent_events_or_other_kinds_and_they_take_the_held_ones_with_them():
-    t = Triggers(V2Settings())
+    t = Triggers(V2Settings(price_churn_hold_s=60))
     t.due(at(0), (ev("slots_changed"),), at(-60))
     because = t.due(at(5), (ev("car_start", 5),), at(-60))           # urgent: at once, with the held slot change
     assert "car started" in because and "Smart slots changed" in because
-    t2 = Triggers(V2Settings())
+    t2 = Triggers(V2Settings(price_churn_hold_s=60))
     t2.due(at(0), (ev("slots_changed"),), at(-60))
     t2.due(at(2), (ev("drift", 2),), at(-60))                        # not urgent: its own 10 s batch window
     because = t2.due(at(12), (), at(-60))
@@ -152,8 +152,8 @@ def test_a_zero_churn_hold_is_the_old_behaviour():
 
 
 def test_the_churn_hold_survives_a_restart():
-    t = Triggers(V2Settings())
+    t = Triggers(V2Settings(price_churn_hold_s=60))
     t.due(at(0), (ev("slots_changed"),), at(-60))
-    again = Triggers(V2Settings(), json.loads(json.dumps(t.state())))
+    again = Triggers(V2Settings(price_churn_hold_s=60), json.loads(json.dumps(t.state())))
     assert again.due(at(30), (), at(-60)) is None
     assert again.due(at(61), (), at(-60)) == "Smart slots changed"

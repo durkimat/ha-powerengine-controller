@@ -20,6 +20,7 @@ TEXT_MAX = 120
 HELD_KINDS = ("slots_changed", "prices_published")     # re-plan kinds that wait `price_churn_hold_s` for each other
 # what a revalue reads as in "values worked out because ..."
 BECAUSE = {
+    "price_unplanned": "The live price changed",
     "start": "The engine started", "prices_published": "New prices published", "slots_changed": "Smart slots changed",
     "event_changed": "A grid event or free-power session changed", "event_start": "A grid event started",
     "event_end": "A grid event ended", "free_start": "A free-power session started",

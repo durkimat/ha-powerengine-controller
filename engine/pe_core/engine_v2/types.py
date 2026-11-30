@@ -167,6 +167,7 @@ EVENT_KINDS: dict[str, tuple[bool, bool]] = {
     "level_edge": (False, False),         # ... the edge of the plan's corridor: the plan already says what follows
     "reserve": (False, True),             # the level reached the reserve or the hard floor
     "price": (False, False),              # a price boundary passed (published or estimated)
+    "price_unplanned": (True, True),      # the live price isn't the one the plan has for now
     "slot_start": (False, False),
     "slot_end": (False, False),
     "slots_changed": (True, False),       # smart slots added, moved, withdrawn, cut short
