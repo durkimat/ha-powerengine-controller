@@ -953,21 +953,45 @@ test("the event's own pay and the export rate on top are said apart; an older ap
   assert.match(older, /and paid you £3.75/);
 });
 
-test("the update check falls back to the update entities when there is no HACS (the Marketplace)", async () => {
-  const calls = [];
-  const hass = {
-    states: { "update.powerengine_update": {}, "sensor.other": {} },
-    callWS: async () => { throw new Error("unknown command"); },
+const PE_REPO = { id: "1387301554", full_name: "durkimat/ha-powerengine-controller", installed: true };
+
+function storeHass(answers) {
+  const ws = [], calls = [];
+  return {
+    ws, calls, states: { "update.powerengine_update": {}, "sensor.other": {} },
+    callWS: async (m) => {
+      ws.push(m.type);
+      if (!(m.type in answers)) throw new Error("Unknown command.");
+      if (answers[m.type] instanceof Error) throw answers[m.type];
+      return answers[m.type];
+    },
     callService: async (domain, service, data) => { calls.push([domain, service, data]); },
   };
+}
+
+test("the update check makes the Marketplace fetch PowerEngine's releases again", async () => {
+  const hass = storeHass({ "marketplace/repositories/list": [PE_REPO], "marketplace/repository/refresh": null });
   await h.refreshUpdates(hass, 0);
-  assert.deepStrictEqual(calls, [["homeassistant", "update_entity", { entity_id: ["update.powerengine_update"] }]]);
-  const ws = [];
-  const withHacs = {
-    states: {}, callService: async () => { throw new Error("not used"); },
-    callWS: async (m) => { ws.push(m.type); return m.type === "hacs/repositories/list"
-      ? [{ id: 7, full_name: "durkimat/ha-powerengine-controller", installed: true }] : null; },
-  };
-  await h.refreshUpdates(withHacs, 0);
-  assert.deepStrictEqual(ws, ["hacs/repositories/list", "hacs/repository/refresh"]);
+  assert.deepStrictEqual(hass.ws, ["marketplace/repositories/list", "marketplace/repository/refresh"]);
+  assert.deepStrictEqual(hass.calls, []);
+});
+
+test("the update check uses HACS where there is no Marketplace", async () => {
+  const hass = storeHass({ "hacs/repositories/list": [PE_REPO], "hacs/repository/refresh": null });
+  await h.refreshUpdates(hass, 0);
+  assert.deepStrictEqual(hass.ws,
+    ["marketplace/repositories/list", "hacs/repositories/list", "hacs/repository/refresh"]);
+});
+
+test("the update check falls back to the update entities with neither store", async () => {
+  const hass = storeHass({});
+  await h.refreshUpdates(hass, 0);
+  assert.deepStrictEqual(hass.calls,
+    [["homeassistant", "update_entity", { entity_id: ["update.powerengine_update"] }]]);
+});
+
+test("a refresh the store refuses is reported, not hidden", async () => {
+  const hass = storeHass({ "marketplace/repositories/list": [PE_REPO],
+    "marketplace/repository/refresh": new Error("GitHub rate limit") });
+  await assert.rejects(h.refreshUpdates(hass, 0), /rate limit/);
 });

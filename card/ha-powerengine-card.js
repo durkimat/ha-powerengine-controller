@@ -2554,9 +2554,9 @@ if (typeof customElements !== "undefined" && !customElements.get("powerengine-te
 }
 
 // --- Update (Configuration page) ---------------------------------------------------------------------------
-// One button: ask HACS to check GitHub now for PowerEngine (otherwise HACS may not notice a new release for
-// hours), then call the integration's powerengine.update service, which installs what's new and restarts the
-// engine. Admins only (HACS's refresh needs admin). Until Home Assistant has restarted onto an integration that has
+// One button: ask the store (Home Assistant's Marketplace, or HACS before it) to check GitHub now for PowerEngine
+// (otherwise it may not notice a new release for hours or days), then call the integration's powerengine.update service, which installs what's new and restarts the
+// engine. Admins only (the store's refresh needs admin). Until Home Assistant has restarted onto an integration that has
 // the service, the script an earlier version wrote is used if it is there.
 const UPDATE_SCRIPT = "script.powerengine_update";
 
@@ -2568,15 +2568,29 @@ function peRepos(list) {
   return (list || []).filter((r) => r && r.installed && /powerengine/i.test(String(r.full_name || r.name || "")));
 }
 
-// Ask the store to look for a new release: HACS's own interface, or (no HACS: Home Assistant's Marketplace took over in
-// 2026.11) PowerEngine's update entities. `pause` lets the update entities catch up afterwards.
+// The stores' own interfaces, the Marketplace first (it took over from HACS in Home Assistant 2026.11). Both list
+// repositories and refresh one in the same shape.
+const STORE_APIS = [
+  { list: { type: "marketplace/repositories/list", categories: ["integration"] }, refresh: "marketplace/repository/refresh" },
+  { list: { type: "hacs/repositories/list" }, refresh: "hacs/repository/refresh" },
+];
+
+// Ask the store to fetch PowerEngine's releases from GitHub again. `pause` lets the update entities catch up
+// afterwards. With neither store's interface, the update entities are asked to look (that does not make the
+// Marketplace go to GitHub). A refresh the store refuses (GitHub's rate limit) is thrown to the caller.
 async function refreshUpdates(hass, pause = 3000) {
-  try {
-    const repos = peRepos(await hass.callWS({ type: "hacs/repositories/list" }));
-    for (const r of repos) {
-      await hass.callWS({ type: "hacs/repository/refresh", repository: String(r.id) });
+  let store = null, repos = [];
+  for (const api of STORE_APIS) {
+    try {
+      repos = peRepos(await hass.callWS({ ...api.list }));
+    } catch (err) {
+      continue;                                   // this store isn't here (or the user isn't an admin)
     }
-  } catch (err) {
+    if (repos.length) { store = api; break; }
+  }
+  if (store) {
+    for (const r of repos) await hass.callWS({ type: store.refresh, repository: String(r.id) });
+  } else {
     const ids = updateEntities(hass.states);
     if (ids.length) await hass.callService("homeassistant", "update_entity", { entity_id: ids });
   }
@@ -2631,7 +2645,7 @@ class PowerEngineUpdateCard extends (typeof HTMLElement !== "undefined" ? HTMLEl
     const hass = this._hass;
     if (!hass || this._busy || this._checkingNow) return;
     this._checkingNow = true;
-    this._status("Asking HACS to check GitHub for new releases…");
+    this._status("Checking GitHub for new releases…");
     try {
       await this._refresh();
       this._checkingNow = false;
@@ -2652,8 +2666,9 @@ class PowerEngineUpdateCard extends (typeof HTMLElement !== "undefined" ? HTMLEl
     this._from = ((hass.states || {})["sensor.pe_diag_version"] || {}).state;
     try {
       if (hass.user && hass.user.is_admin) {
-        this._status("Asking HACS to check GitHub for new releases…");
-        await this._refresh();
+        this._status("Checking GitHub for new releases…");
+        // a refused refresh doesn't stop the update: the store may already know of the release
+        try { await this._refresh(); } catch (err) { /* carry on with what the store knows */ }
       }
       const native = hasUpdateService(hass);
       if (!native && !hass.states[UPDATE_SCRIPT]) {
@@ -2731,7 +2746,7 @@ class PowerEngineUpdateCard extends (typeof HTMLElement !== "undefined" ? HTMLEl
     const { running, parts, released, known, notes } = versionLine(this._hass.states);
     const q = (s) => this.shadowRoot.querySelector(s);
     q(".line").innerHTML = `<b>PowerEngine ${running}</b> running` + (parts.length
-      ? " · installed " + parts.join(" · ") : " · HACS update entity not found")
+      ? " · installed " + parts.join(" · ") : " · update entity not found")
       + (released ? ` · <b>${released} released</b>` : "");
     if (notes !== this._notes) {
       this._notes = notes;
