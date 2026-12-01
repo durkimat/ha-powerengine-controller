@@ -82,6 +82,9 @@ def test_setback_and_carstop_leave_notes_for_the_announcement():
     car.step(START, True, "Eco+", ["Eco+", "Stopped"])
     assert car.note == "stopped" and car.mode_before == "Eco+"
     car.step(END, False, "Stopped", ["Eco+", "Stopped"])
+    assert car.note == "restoring"                                      # not taken on trust
+    car.step(END + M, False, "Eco+", ["Eco+", "Stopped"])
+    car.step(END + 4 * M, False, "Eco+", ["Eco+", "Stopped"])
     assert car.note == "restored" and car.mode_before == "Eco+"
     other = CarStop()
     other.step(START, True, "Stopped", ["Eco+", "Stopped"])
@@ -189,3 +192,16 @@ def test_app_waits_for_the_allowed_hours_and_can_be_switched_off(monkeypatch, tm
     old._run = {"start": START.isoformat(), "end": END.isoformat(), "done": False}
     old._event_finish_step(Readings(now=END + timedelta(hours=15)))
     assert old.calls == []                                                    # too old to be worth saying
+
+
+def test_the_summary_waits_for_the_car_charger_to_be_confirmed(monkeypatch, tmp_path):
+    a = _app(monkeypatch, tmp_path, alexa={"latest": "23:00"})
+    a._event_finish_step(_r(START + M, True))
+    a._run["car"] = "restoring"
+    a._event_finish_step(_r(END + 2 * M, False))
+    assert a.calls == [] and not a._run["done"]
+    a._run["car"], a._run["car_mode"] = "restore_failed", "Eco+"
+    said = []
+    a._deliver = lambda msg, now=None: said.append(msg.text) or True
+    a._event_finish_step(_r(END + 20 * M, False))
+    assert a._run["done"] and "couldn't put the car charger back to Eco+" in said[0]

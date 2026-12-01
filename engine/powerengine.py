@@ -59,7 +59,7 @@ from pe_core.announce import trial_message as alexa_trial_message
 from pe_core.announce import trial_speakers as alexa_trial_speakers
 from pe_core.announce import whatsapp_targets
 from pe_core.background import Worker
-from pe_core.carstop import CarStop
+from pe_core.carstop import RESTORE_LIMIT_S, CarStop
 from pe_core.certainty import Certainty
 from pe_core.checks import OK, blocking, check, degraded, summarise
 from pe_core.commands import from_pe_command, from_service
@@ -2418,14 +2418,33 @@ class Engine:
                 self._logbook(f"Car charger: {action.text}")
             except Exception as err:
                 self.log(f"Car charger: could not set {eid} to {action.option}: {err!r}", level="WARNING")
-        if stop.note != note_before and stop.note is not None and r.axle_start:
-            self._run_note(r, "car", stop.note, stop.mode_before)
+        if stop.note != note_before and stop.note is not None:
+            if want and r.axle_start:
+                self._run_note(r, "car", stop.note, stop.mode_before)
+            else:
+                self._car_restore_note(r, stop.note, stop.mode_before)
         if stop.to_dict() != before:
             try:
                 with open(self._car_stop_file(), "w", encoding="utf-8") as fh:
                     json.dump(stop.to_dict(), fh)
             except OSError as err:
                 self.log(f"Could not save the car charger state: {err!r}", level="WARNING")
+
+    def _car_restore_note(self, r, note, mode):
+        """After an event: note on the event just followed how the restore went (the readings may already show the
+        next one), and say so at once if the charger could not be put back."""
+        run = self._event_run()
+        if run.get("start") and not run.get("done"):
+            run["car"], run["car_mode"] = note, mode
+            self._save_event_run()
+        if note != "restore_failed":
+            return
+        text = (f"I couldn't put the car charger back to {mode} after the grid event. Please check its charge mode: "
+                "while it is stopped the car can't charge.")
+        self.log(f"Car charger: {text}", level="WARNING")
+        self._logbook(f"Car charger: {text}")
+        self._deliver(Message("health", f"carstop:restore:{r.now.date().isoformat()}", "Car charger not restored",
+                              text, speech=text, expires=r.now + timedelta(hours=24)), r.now)
 
     def _setback_file(self):
         return os.path.join(os.path.dirname(self._save_path()), "heating_setback.json")
@@ -2592,6 +2611,8 @@ class Engine:
         if not run.get("start") or run.get("done"):
             return
         start, end = datetime.fromisoformat(run["start"]), datetime.fromisoformat(run["end"])
+        if run.get("car") == "restoring" and r.now - end < timedelta(seconds=RESTORE_LIMIT_S + 60):
+            return                                    # say how the charger ended up, once that is known
         ready = end.replace(minute=0 if end.minute == 0 else 30, second=0, microsecond=0)
         if end.minute not in (0, 30) or end.second:
             ready += timedelta(minutes=30)

@@ -199,6 +199,10 @@ def finish_message(intro: str, start: datetime, end: datetime, now: datetime, tz
         out.append(HEAT[heat])
     if car == "restored":
         out.append(f"The car charger is back to {car_mode or 'its usual mode'}, as it was before.")
+    elif car == "restore_failed":
+        out.append(f"I couldn't put the car charger back to {car_mode or 'its usual mode'}. Please check it.")
+    elif car == "restoring":
+        out.append("I couldn't confirm the car charger's mode was put back. Please check it.")
     elif car == "already_stopped":
         out.append("The car charger was already stopped before the event, so I've left it stopped.")
     elif car == "user_changed":
