@@ -312,3 +312,22 @@ test("eventsView and eventsInRange split the event's pay from the export rate on
   assert.strictEqual(card.eventsInRange(attrs, { from: "2026-10-29", to: "2026-10-29" }).pay, 3);
   assert.strictEqual(card.eventsInRange({ months: [{ month: "2026-10", ev_days: [["2026-10-29", 3, 3.45, 2, 1.4, 0, 0]] }] }, { from: "2026-10-29", to: "2026-10-29" }).pay, null);
 });
+
+// ---- the combined chart -----------------------------------------------------------------------------------------
+test("spreadLabels: close labels are pushed apart, keep their order and stay inside the plot", () => {
+  assert.deepStrictEqual(card.spreadLabels([100, 101, 50], 17, 0, 300), [100, 117, 50]);
+  assert.deepStrictEqual(card.spreadLabels([299, 300, 298], 17, 0, 300), [283, 300, 266]);
+  assert.deepStrictEqual(card.spreadLabels([], 17, 0, 300), []);
+});
+
+test("chartLabels: a figure for each line shown, none for a hidden or missing one", () => {
+  const scale = { yL: (p) => p, yP: (p) => p, yK: (k) => k };
+  const q = { battery: 55.4, low: 50, high: 60, importP: 7, value: null, grid: { kind: "export", kw: 3 }, car: null, sun: 0, sunLow: null, sunHigh: null, house: 0.4 };
+  const all = card.chartLabels({}, q, new Set(), scale);
+  assert.deepStrictEqual(all.map((l) => l.key), ["battery", "imp", "energy", "sun", "house"]);
+  assert.strictEqual(all[0].text, "55% (50–60)");
+  assert.strictEqual(all[2].text, "export 3.0 kW");
+  assert.deepStrictEqual(card.chartLabels({}, q, new Set(["battery", "energy", "sun"]), scale).map((l) => l.key), ["imp", "house"]);
+  assert.deepStrictEqual(card.chartLabels(null, null, null, scale), []);
+  card.COMBINED_KEYS.forEach((k) => assert.ok(card.CHART_KEYS[k], k));
+});

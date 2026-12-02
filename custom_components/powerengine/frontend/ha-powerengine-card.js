@@ -7,7 +7,7 @@
  * an HA event; the app validates, writes config.yaml (with a backup) and
  * reports the result.
  */
-const CARD_VERSION = "0.9.240";
+const CARD_VERSION = "0.9.241";
 const VERSION_SENSOR = "sensor.pe_diag_version";
 const MODE_SENSOR = "sensor.pe_state_operation_mode";
 const CATALOGUE_SENSOR = "sensor.pe_map_catalogue";
@@ -7562,8 +7562,11 @@ const V2Base = typeof HTMLElement !== "undefined" ? HTMLElement : class {};
 /** The key above a chart: a tick box per line that can be hidden. Which are hidden is kept in this browser only (localStorage, tried and caught). */
 const CHART_KEYS = {
   value: ["--v2-good", "Value of a stored kWh"], buy: ["--v2-buy", "Buy line"], sell: ["--v2-sell", "Sell line"],
-  replan: ["--primary-text-color", "Re-plans"], energy: ["--v2-price", "Grid energy"], sun: ["--v2-sun", "Sun and house"],
+  replan: ["--primary-text-color", "Re-plans"], battery: ["--v2-battery", "Battery"], imp: ["--v2-price", "Import price"], exp: ["--m-export", "Export price"],
+  energy: ["--v2-price", "Grid power"], car: ["--primary-text-color", "Car"], sun: ["--v2-sun", "Sun"], house: ["--v2-house", "House"],
 };
+/** The lines on the combined chart (engine v2's day and what is expected), in the order of their tick boxes. */
+const COMBINED_KEYS = ["battery", "imp", "exp", "value", "buy", "sell", "energy", "car", "sun", "house", "replan"];
 function chartHidden(id) {
   try { const raw = typeof localStorage !== "undefined" ? localStorage.getItem(`pe_chart_hide_${id}`) : null; return new Set(raw ? JSON.parse(raw) : []); } catch (e) { return new Set(); }
 }
@@ -7606,6 +7609,20 @@ class PowerEngineV2Card extends V2Base {
     if (!this.shadowRoot) this.attachShadow({ mode: "open" });
   }
   getGridOptions() { return { columns: "full", rows: "auto" }; }
+  /** "Re-plan now": ask the app to work the values out again from the live readings, then redraw. */
+  async _replan(states) {
+    this._replanAsk = { at: Date.now(), before: (states[V2_TIMELINE] || {}).state };
+    this._draw();
+    try {
+      await this._hass.callWS({ type: "fire_event", event_type: REPLAN_EVENT, event_data: {} });
+    } catch (err) {
+      this._replanAsk = null;
+      const el = this.shadowRoot.getElementById("replan-s");
+      if (el) el.textContent = "Could not ask for a re-plan: only a Home Assistant administrator can.";
+      const b = this.shadowRoot.getElementById("replan");
+      if (b) b.disabled = false;
+    }
+  }
   /** Ids whose changes redraw the card. */
   _ids() { return []; }
   set hass(hass) {
@@ -7784,7 +7801,7 @@ class PowerEngineV2PlanCard extends PowerEngineV2Card {
     const dark = !!(this._hass && this._hass.themes && this._hass.themes.darkMode);
     this._dark = dark;
     const legend = (items) => items.map(([c, t]) => `<span><i class="sw" style="background:${c}"></i>${escHtml(t)}</span>`).join("");
-    const L = v.layout, T = v.tlayout || v.layout;
+    const L = v.layout, T = this._config && this._config.timeline === false ? null : v.tlayout || v.layout;
     const keepRead = (this.shadowRoot.getElementById("treadout") || {}).innerHTML || null;
     // read where the person has the chart now, from the live box, before it is replaced (scroll events can lag behind a flick)
     const prevBox = this.shadowRoot.getElementById("tl-scroll");
@@ -7820,7 +7837,7 @@ class PowerEngineV2PlanCard extends PowerEngineV2Card {
         .concat(T.sun ? legend([["var(--v2-sun)", T.sun.peak > 0 ? `Sun forecast (shaded: low to high; peak ${T.sun.peak.toFixed(1)} kW)` : "Sun forecast (none expected in this window)"], ["var(--v2-house)", "House use expected (strip is 0 to " + T.sun.max + " kW)"]]) : "")}</div>
       <p class="muted small">Bands to the left of <b>now</b> are what happened${T.hist ? ` (scroll left for the last ${HISTORY_HOURS} hours)` : ""}. Bands to the right are expected: each says what ends it, and its edge moves when the condition is met earlier or later.${v.cost ? ` ${escHtml(v.cost)}.` : ""}</p>
     </ha-card>` : ""}
-    ${v.grid ? `<ha-card>${L ? "" : previewBanner(v.preview)}
+    ${v.grid ? `<ha-card>${T ? "" : previewBanner(v.preview)}
       <div class="head"><span class="title">What a stored kWh is worth</span>
         <div class="seg" role="group" aria-label="Value view"><button data-view="map" aria-pressed="${this._view === "map"}">Map</button><button data-view="path" aria-pressed="${this._view === "path"}">Along the expected path</button></div></div>
       <div class="chart" id="valuemap"></div>
@@ -7835,20 +7852,6 @@ class PowerEngineV2PlanCard extends PowerEngineV2Card {
     if (T) this._whenLaidOut(() => this._drawTimeline(this.shadowRoot.getElementById("timeline"), v));
     if (keepRead) { const ro = this.shadowRoot.getElementById("treadout"); if (ro) ro.innerHTML = keepRead; }
     if (v.grid) this._renderValue();
-  }
-  /** "Re-plan now": ask the app to work the values out again from the live readings, then redraw. */
-  async _replan(states) {
-    this._replanAsk = { at: Date.now(), before: (states[V2_TIMELINE] || {}).state };
-    this._draw();
-    try {
-      await this._hass.callWS({ type: "fire_event", event_type: REPLAN_EVENT, event_data: {} });
-    } catch (err) {
-      this._replanAsk = null;
-      const el = this.shadowRoot.getElementById("replan-s");
-      if (el) el.textContent = "Could not ask for a re-plan: only a Home Assistant administrator can.";
-      const b = this.shadowRoot.getElementById("replan");
-      if (b) b.disabled = false;
-    }
   }
   _geom(extra) {
     return Object.assign({ W: 900, H: 300, L: 40, R: 46, T: 14, B: 34 }, extra || {});
@@ -8345,6 +8348,34 @@ function v2HistoryView(attrs, nowMs, opts) {
   });
 }
 
+/** The figures to draw where the cursor meets the combined chart's lines: [{key, y, text, colour}], for the lines shown. `q` is
+ *  v2HistoryProbe's answer; `scale` gives pixels for battery % (yL), pence (yP) and kW (yK). Pure. */
+function chartLabels(v, q, hidden, scale) {
+  const out = [], hid = hidden || new Set();
+  if (!v || !q) return out;
+  const add = (key, y, text, colour) => { if (!hid.has(key)) out.push({ key, y, text, colour }); };
+  const has = (n) => n !== null && n !== undefined;
+  const kw = (n) => `${n.toFixed(1)} kW`;
+  if (has(q.battery)) add("battery", scale.yL(q.battery), `${Math.round(q.battery)}%${has(q.low) && has(q.high) ? ` (${Math.round(q.low)}–${Math.round(q.high)})` : ""}`, "var(--v2-battery)");
+  if (has(q.importP)) add("imp", scale.yP(q.importP), `import ${q.importP.toFixed(1)}p`, "var(--v2-price)");
+  if (has(q.value)) add("value", scale.yP(q.value), `value ${q.value.toFixed(1)}p`, "var(--v2-good)");
+  if (q.grid) add("energy", scale.yK(q.grid.kw), q.grid.kind === "quiet" ? "grid 0" : `${q.grid.kind} ${kw(q.grid.kw)}`, q.grid.kind === "export" ? "var(--m-export)" : "var(--v2-price)");
+  if (q.car) add("car", scale.yK(q.car), `car ${kw(q.car)}`, "var(--primary-text-color)");
+  if (has(q.sun)) add("sun", scale.yK(q.sun), `sun ${kw(q.sun)}${has(q.sunLow) && has(q.sunHigh) ? ` (${q.sunLow.toFixed(1)}–${q.sunHigh.toFixed(1)})` : ""}`, "var(--v2-sun)");
+  if (has(q.house)) add("house", scale.yK(q.house), `house ${kw(q.house)}`, "var(--v2-house)");
+  return out;
+}
+/** Where to put labels wanted at `ys` so that none overlap: at least `gap` apart, inside min..max where there is room, in the order
+ *  of the heights asked for. Returns the places in the same order as `ys`. Pure. */
+function spreadLabels(ys, gap, min, max) {
+  const order = ys.map((y, i) => i).sort((a, b) => ys[a] - ys[b]);
+  const out = new Array(ys.length);
+  let last = -Infinity;
+  order.forEach((i) => { out[i] = Math.max(ys[i], min, last + gap); last = out[i]; });
+  let limit = max;
+  for (let n = order.length - 1; n >= 0; n--) { const i = order[n]; out[i] = Math.min(out[i], limit); limit = out[i] - gap; }
+  return out;
+}
 /** The numbers at `hour` for the labels drawn where the cursor meets each line: {future, battery, low, high, importP, value,
  *  grid ({kind: "import"|"export"|"quiet", kw}), car, sun, sunLow, sunHigh, house}; each null when there is none. Pure. */
 function v2HistoryProbe(v, hour) {
@@ -8556,10 +8587,16 @@ class PowerEngineV2HistoryCard extends PowerEngineV2Card {
       .picker button:disabled, .picker input:disabled { opacity: .45; cursor: default; }
       .changes { display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: 4px 12px; font-size: 13px; align-items: baseline; max-height: 320px; overflow-y: auto; }
       .changes .mode { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
-      .hbox { position: relative; display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: start; min-width: 0; }
+      .hbox { display: grid; grid-template-columns: 44px minmax(0, 1fr) 40px; align-items: start; min-width: 0; }
       .hbox svg { display: block; }
       .hscroll { overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; min-width: 0; }
-      .hbox .over { position: absolute; left: 44px; top: 0; pointer-events: none; }
+      details summary { cursor: pointer; font-size: 13px; color: var(--secondary-text-color); }
+      .keys .key { justify-content: flex-start; gap: 6px; margin-top: 8px; }
+      .keys .key label { border: 1px solid var(--divider-color); border-radius: 999px; padding: 2px 9px; }
+      .changes-box .changes { margin-top: 8px; }
+      .replan { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+      .replan button { font: inherit; font-size: 13px; font-weight: 500; border: 1px solid var(--primary-color); background: none; color: var(--primary-color); padding: 6px 14px; border-radius: 8px; cursor: pointer; }
+      .replan button[disabled] { opacity: .5; cursor: default; }
       @media (max-width: 520px) { .changes { grid-template-columns: auto minmax(0, 1fr); } .changes .num { grid-column: 1 / -1; margin-top: 4px; } }
     </style>`;
     if (v.kind === "none") { this._message("Engine v2 history", v.text); return; }
@@ -8571,68 +8608,78 @@ class PowerEngineV2HistoryCard extends PowerEngineV2Card {
     this._hDate = v.date;
     this._stale = false;
     const legend = (items) => items.map(([c, t]) => `<span><i class="sw" style="background:${c}"></i>${escHtml(t)}</span>`).join("");
-    const modesUsed = Array.from(new Set(v.bands.map((b) => b.mode)));
+    const modesUsed = Array.from(new Set(v.bands.map((b) => b.mode).concat(v.forecast ? v.forecast.bands.map((b) => b.mode) : [])));
+    const hid = this._hidden("history");
+    // the tick boxes start folded away on a narrow screen; after that they stay as the person left them
+    const width = this.clientWidth || (typeof window !== "undefined" && window.innerWidth) || 0;
+    const keysOpen = this._keysOpen === undefined ? !(width > 0 && width < CHART_COMPACT_BELOW_PX) : this._keysOpen;
+    const off = COMBINED_KEYS.filter((k) => hid.has(k)).length;
+    const today = v.kind === "ok" && v.nowH !== null && v.nowH !== undefined;      // re-planning and the plan's cost belong to today
+    const plan = today ? planCardView(states, Date.now()) : null;
+    const cost = plan && plan.kind === "ok" && plan.cost ? plan.cost : "";
+    const rp = replanStatus(this._replanAsk, (states[V2_TIMELINE] || {}).state, Date.now());
+    if (rp.busy) { clearTimeout(this._replanTimer); this._replanTimer = setTimeout(() => this._draw(), REPLAN_WAIT_MS + 500); }
     this.shadowRoot.innerHTML = `${css}<ha-card>
-      <div class="head"><span class="title">Engine v2 history${v.date ? ` · ${escHtml(v.date)}` : ""}</span>${v.kind === "ok" ? chartKeyHtml(["value", "buy", "sell", "energy", "sun", "replan"], this._hidden("history")) : ""}${v.kind === "ok" ? `<span class="chip${v.control === "v2" ? "" : " muted"}">${v.control === "v2" ? `Engine v2 in control${v.profile ? ` · ${escHtml(v.profile)}` : ""}` : v.control === "forecast" ? "Forecast" : v.control === "v1" ? "Preview" : "Control changed"}</span>` : ""}</div>
+      <div class="head"><span class="title">Engine v2 timeline${v.date ? ` · ${escHtml(v.date)}` : ""}</span>${v.kind === "ok" ? `<span class="chip${v.control === "v2" ? "" : " muted"}">${v.control === "v2" ? `Engine v2 in control${v.profile ? ` · ${escHtml(v.profile)}` : ""}` : v.control === "forecast" ? "Forecast" : v.control === "v1" ? "Preview" : "Control changed"}</span>` : ""}</div>
       ${this._pickerHtml(attrs || {})}
       ${v.kind === "empty" ? `<p class="muted">${escHtml(v.text)}</p>` : `${v.banner ? `<p class="preview-line" role="note">${escHtml(v.banner)}</p>` : ""}
-      <div class="hbox" id="hist"><svg id="h-axl" aria-hidden="true"></svg><div class="hscroll" id="h-scroll"><div id="h-plot"></div></div><svg id="h-axt" class="over" aria-hidden="true"></svg></div>
+      <details class="keys"${keysOpen ? " open" : ""}><summary>Lines to show${off ? ` · ${off} off` : ""}</summary>${chartKeyHtml(COMBINED_KEYS, hid)}</details>
+      <div class="hbox" id="hist"><svg id="h-axl" aria-hidden="true"></svg><div class="hscroll" id="h-scroll"><div id="h-plot"></div></div><svg id="h-axr" aria-hidden="true"></svg></div>
       <p class="readout" id="hread" aria-live="polite">${escHtml(V2_HISTORY_HINT)}</p>
-      <div class="legend">${legend(modesUsed.concat(v.forecast ? v.forecast.bands.map((b) => b.mode) : []).filter((k, i, all) => all.indexOf(k) === i).map((k) => [`var(${v2Mode(k).colour})`, v2Mode(k).name]).concat([["var(--v2-battery)", "Battery as it ran"], ["var(--v2-price)", "Import price (dashed: smart slot)"], ["var(--m-export)", "Export price (dotted)"]]).concat(v.forecast ? [["var(--v2-battery)", "From now: dotted battery line (shaded: likely range), paler bands: what the plan expects"]] : []).concat(v.hasSun ? [["var(--v2-sun)", "Sun"], ["var(--v2-house)", "House use (dashed: expected)"]] : []))}</div>
+      ${today ? `<div class="replan"><button id="replan" type="button" ${rp.busy ? "disabled" : ""}>Re-plan now</button><span class="muted small" id="replan-s" aria-live="polite">${escHtml(rp.text)}</span></div>` : ""}
+      <div class="legend">${legend(modesUsed.map((k) => [`var(${v2Mode(k).colour})`, v2Mode(k).name]))}<span>Solid: as it ran · dashed: expected (shaded: likely range)</span></div>
+      ${cost ? `<p class="muted small">${escHtml(cost)}.</p>` : ""}
       ${v.partlyPreview || v.previewOnly ? '<p class="muted small">Dimmed bands: engine v2 was only previewing, nothing was sent.</p>' : ""}
-      ${v.changes.length ? `<div><h3>Mode changes (newest first)</h3><div class="changes">${v.changes.map((c) => `<span class="num muted">${escHtml(c.at)}</span><span class="mode"><i class="sw" style="background:var(${v2Mode(c.modeKey).colour})"></i>${escHtml(c.mode)}</span><span>${escHtml(c.reason)}</span>`).join("")}</div></div>` : '<p class="muted small">No mode changes recorded for this day.</p>'}
+      ${v.changes.length ? `<details class="changes-box"${this._changesOpen ? " open" : ""}><summary>Mode changes (newest first)</summary><div class="changes">${v.changes.map((c) => `<span class="num muted">${escHtml(c.at)}</span><span class="mode"><i class="sw" style="background:var(${v2Mode(c.modeKey).colour})"></i>${escHtml(c.mode)}</span><span>${escHtml(c.reason)}</span>`).join("")}</div></details>` : '<p class="muted small">No mode changes recorded for this day.</p>'}
       ${v.note ? `<p class="muted small">${escHtml(v.note)}</p>` : ""}`}
     </ha-card>`;
+    [["details.keys", "_keysOpen"], ["details.changes-box", "_changesOpen"]].forEach(([sel, key]) => {
+      const box = this.shadowRoot.querySelector(sel), sum = box && box.querySelector("summary");
+      if (sum) sum.addEventListener("click", () => { this[key] = !box.open; });
+    });
+    const rb = this.shadowRoot.getElementById("replan");
+    if (rb) rb.addEventListener("click", () => this._replan(states));
     this._wirePicker(attrs || {});
     this._wireKey("history");
     if (v.kind === "ok") this._whenLaidOut(() => this._drawChart(this.shadowRoot.getElementById("h-plot"), v), "h-scroll");
   }
-  /** The chart in pixels: as wide as its hours need (the hours in view fill the box, what came before lies to the left, reached by
-   *  scrolling), with the scales in a fixed strip on the left so they stay in view while it scrolls, as the plan chart does. */
+  /** One chart in pixels: the mode bar, then battery level (left scale) and prices and value (right scale) in one plot, with grid, car,
+   *  sun and house power in a strip underneath on the same hours. As wide as its hours need (the hours in view fill the box, what came
+   *  before lies to the left, reached by scrolling), with the scales fixed either side. */
   _drawChart(host, v) {
-    const G = { T: 12, bandH: 26 };
-    const root = this.shadowRoot, scroller = root.getElementById("h-scroll"), axl = root.getElementById("h-axl"), axt = root.getElementById("h-axt");
+    const G = { T: 10, bandH: 26, mainH: 230, gap: 12, stripH: 105 };
+    const root = this.shadowRoot, scroller = root.getElementById("h-scroll"), axl = root.getElementById("h-axl"), axr = root.getElementById("h-axr");
     const boxW = Math.max(260, scroller.clientWidth || 620);
     const pph = Math.max(boxW, TIMELINE_MIN_W) / Math.max(1, v.spanH - v.viewH);       // pixels per hour; never so tight the hour labels collide (a phone scrolls)
     const plotW = Math.max(boxW, v.spanH * pph);
     this._drawnWidth = Math.round(this.clientWidth || 0);
-    const topY = G.T + G.bandH + 10, levelH = 150, gap = 34, priceTop = topY + levelH + gap, priceH = 110;
+    const topY = G.T + G.bandH + 22, mainB = topY + G.mainH, stripTop = mainB + G.gap, base = stripTop + G.stripH, H = base + 32;
     const hid = this._hidden("history");
-    const flowBars = v.flows && v.flows.length ? v.flows : null;
-    const hasE = (flowBars || v.energy.length > 0) && !hid.has("energy"), enTop = priceTop + priceH + 34, enH = 80;
-    const hasS = v.hasSun && !hid.has("sun"), sunTop = (hasE ? enTop + enH : priceTop + priceH) + 34, sunH = 80;
-    const H = (hasS ? sunTop + sunH : hasE ? enTop + enH : priceTop + priceH) + 28;
-    const svg = svgEl("svg", { width: plotW, height: H, viewBox: `0 0 ${plotW} ${H}`, role: "img", "aria-label": "Engine v2's modes, battery level, prices and the value of a stored kWh over the day" }, host);
-    axl.setAttribute("width", 44); axl.setAttribute("height", H);                    // the scales (left) and the panel titles (over the plot) do not scroll
-    axt.setAttribute("width", boxW); axt.setAttribute("height", H);
+    const svg = svgEl("svg", { width: plotW, height: H, viewBox: `0 0 ${plotW} ${H}`, role: "img", "aria-label": "Engine v2's modes, battery level, prices, the value of a stored kWh, and grid, sun and house power over the day" }, host);
+    axl.setAttribute("width", 44); axl.setAttribute("height", H); axr.setAttribute("width", 40); axr.setAttribute("height", H);
+    const energy = v.flows && v.flows.length ? v.flows : v.energy;                    // kWh per half-hour: twice that is kW
+    const kwMax = Math.max(1, v.sunMax, Math.ceil(Math.max(0, ...energy.map((e) => Math.max(e.inK || 0, e.outK || 0, e.car || 0))) * 2));
     const x = (hr) => hr * pph;
-    const title = (y, text) => svgEl("text", { x: 6, y, "font-size": 11, fill: "var(--secondary-text-color)" }, axt, text);
-    const fl = v.floor;
-    const yL = (p) => topY + (1 - (Math.max(p, fl) - fl) / (100 - fl)) * levelH;           // the scale starts at the battery's lowest level
-    const yP = (p) => priceTop + (1 - Math.min(p, v.priceMax) / v.priceMax) * priceH;
+    const yL = (p) => topY + (1 - p / 100) * G.mainH;
+    const yP = (p) => topY + (1 - Math.min(p, v.priceMax) / v.priceMax) * G.mainH;
+    const yK = (k) => base - (Math.min(k, kwMax) / kwMax) * G.stripH;
     const muted = "var(--secondary-text-color)";
-    // each chart on a lightly shaded ground with a darker base line, so the separate charts read as separate
-    const ground = (top, h) => {
-      [[svg, plotW], [axl, 44]].forEach(([t, w]) => {
-        svgEl("rect", { x: 0, y: top, width: w, height: h, fill: "var(--primary-text-color)", "fill-opacity": 0.045 }, t);
-        svgEl("line", { x1: 0, x2: w, y1: top + h, y2: top + h, stroke: "var(--secondary-text-color)", "stroke-opacity": 0.55 }, t);
-      });
-    };
-    ground(topY, levelH); ground(priceTop, priceH);
-    if (hasE) ground(enTop, enH);
-    if (hasS) ground(sunTop, sunH);
-    for (const p of [fl].concat([25, 50, 75, 100].filter((q) => q - fl >= 8))) {
+    if (v.nowH !== null && v.nowH !== undefined) svgEl("rect", { x: 0, y: topY, width: Math.max(0, x(v.nowH)), height: base - topY, fill: "var(--primary-text-color)", "fill-opacity": 0.035 }, svg);
+    [[svg, plotW], [axl, 44], [axr, 40]].forEach(([t, w]) => {
+      svgEl("rect", { x: 0, y: stripTop, width: w, height: G.stripH, fill: "var(--primary-text-color)", "fill-opacity": 0.045 }, t);
+      svgEl("line", { x1: 0, x2: w, y1: base, y2: base, stroke: muted, "stroke-opacity": 0.55 }, t);
+    });
+    for (let p = 0; p <= 100; p += 25) {
       svgEl("line", { x1: 0, x2: plotW, y1: yL(p), y2: yL(p), stroke: "var(--divider-color)" }, svg);
-      svgEl("text", { x: 38, y: yL(p) + 4, "text-anchor": "end", "font-size": 11, fill: muted }, axl, `${Math.round(p)}%`);
+      svgEl("text", { x: 38, y: yL(p) + 4, "text-anchor": "end", "font-size": 11, fill: muted }, axl, `${p}%`);
     }
-    for (let p = 0; p <= v.priceMax; p += v.priceMax <= 20 ? 5 : 10) {
-      svgEl("line", { x1: 0, x2: plotW, y1: yP(p), y2: yP(p), stroke: "var(--divider-color)", "stroke-opacity": 0.6 }, svg);
-      svgEl("text", { x: 38, y: yP(p) + 4, "text-anchor": "end", "font-size": 11, fill: "var(--v2-price)" }, axl, `${p}p`);
-    }
+    for (let p = 0; p <= v.priceMax; p += v.priceMax <= 20 ? 5 : 10) svgEl("text", { x: 6, y: yP(p) + 4, "font-size": 11, fill: "var(--v2-price)" }, axr, `${p}p`);
+    svgEl("text", { x: 38, y: stripTop + 11, "text-anchor": "end", "font-size": 11, fill: muted }, axl, `${kwMax} kW`);
+    svgEl("text", { x: 38, y: base + 4, "text-anchor": "end", "font-size": 11, fill: muted }, axl, "0");
     v.ticks.forEach((t) => {
       const label = v2Hm(new Date(t.ms).toISOString());
-      if (x(t.h) > 6 && x(t.h) < plotW - 6) svgEl("text", { x: x(t.h), y: H - 8, "text-anchor": "middle", "font-size": 11, fill: muted }, svg, t.day ? `${new Date(t.ms).toLocaleDateString("en-GB", { weekday: "short" })} ${label}` : label);
-      svgEl("line", { x1: x(t.h), x2: x(t.h), y1: topY, y2: topY + levelH, stroke: "var(--divider-color)", "stroke-opacity": 0.5 }, svg);
+      if (x(t.h) > 14 && x(t.h) < plotW - 14) svgEl("text", { x: x(t.h), y: H - 12, "text-anchor": "middle", "font-size": 11, fill: muted }, svg, t.day ? `${new Date(t.ms).toLocaleDateString("en-GB", { weekday: "short" })} ${label}` : label);
+      svgEl("line", { x1: x(t.h), x2: x(t.h), y1: topY, y2: base, stroke: "var(--divider-color)", "stroke-opacity": 0.5 }, svg);
     });
     v.bands.forEach((b) => {
       const col = `var(${v2Mode(b.mode).colour})`;
@@ -8641,118 +8688,105 @@ class PowerEngineV2HistoryCard extends PowerEngineV2Card {
       if (label) svgEl("text", { x: x(b.a) + 6, y: G.T + 17, "font-size": 11.5, "font-weight": 500, fill: b.preview ? "var(--primary-text-color)" : "#fff" }, svg, label);
     });
     const fcl = v.forecast;
-    (fcl ? fcl.bands : []).forEach((b) => {                // what the plan expects: paler, with a dashed edge
-      const col = `var(${v2Mode(b.mode).colour})`;
-      svgEl("rect", { x: x(b.a), y: G.T, width: Math.max(0, x(b.b) - x(b.a) - 1), height: G.bandH, rx: 4, fill: col, "fill-opacity": 0.3, stroke: col, "stroke-dasharray": "4 3" }, svg);
-      const label = bandLabel({ mode: b.mode, until: "" }, x(b.b) - x(b.a));
+    (fcl ? fcl.bands : []).forEach((b) => {                // what the plan expects: paler, with a dashed edge, and what ends it where there is room
+      const col = `var(${v2Mode(b.mode).colour})`, w = x(b.b) - x(b.a);
+      svgEl("rect", { x: x(b.a), y: G.T, width: Math.max(0, w - 1), height: G.bandH, rx: 4, fill: col, "fill-opacity": 0.3, stroke: col, "stroke-dasharray": "4 3" }, svg);
+      const full = bandLabel(b, w), label = full.length * 6.5 + 10 <= w ? full : bandLabel({ mode: b.mode, until: "" }, w);
       if (label) svgEl("text", { x: x(b.a) + 6, y: G.T + 17, "font-size": 11.5, "font-weight": 500, fill: "var(--primary-text-color)" }, svg, label);
     });
+    const poly = (pts, f) => pts.map((p) => `${x(p.h)},${f(p.y !== undefined ? p.y : p.kw)}`).join(" ");
     const line = (runs, f, attrs) => runs.forEach((r) => {
-      if (r.length > 1) svgEl("polyline", Object.assign({ points: r.map((p) => `${x(p.h)},${f(p.y)}`).join(" "), fill: "none" }, attrs), svg);
-      else svgEl("circle", { cx: x(r[0].h), cy: f(r[0].y), r: 2.5, fill: attrs.stroke }, svg);
+      if (r.length > 1) svgEl("polyline", Object.assign({ points: poly(r, f), fill: "none" }, attrs), svg);
+      else if (r.length) svgEl("circle", { cx: x(r[0].h), cy: f(r[0].y), r: 2.5, fill: attrs.stroke }, svg);
     });
-    if (fcl && fcl.low.length > 1 && fcl.high.length > 1) {   // the likely range from now on
-      const edge = fcl.high.map((p) => `${x(p.h)},${yL(p.y)}`).concat(fcl.low.slice().reverse().map((p) => `${x(p.h)},${yL(p.y)}`)).join(" ");
-      svgEl("polygon", { points: edge, fill: "var(--v2-battery)", "fill-opacity": 0.14 }, svg);
+    // ---- the strip: power in kW, as it happened and then as expected
+    const bar = (a, b, k, col, op) => svgEl("rect", { x: x(a), y: yK(k), width: Math.max(1, x(b) - x(a) - 1), height: base - yK(k), fill: col, "fill-opacity": op }, svg);
+    const fs = fcl ? fcl.sun : null;
+    if (!hid.has("sun")) {
+      (v.sunActual || []).forEach((e) => { if (e.kw > 0) bar(e.a, e.b, e.kw, "var(--v2-sun)", 0.4); });
+      if (fs && fs.mid.length) {
+        if (fs.high.length && fs.low.length) svgEl("polygon", { points: fs.high.map((p) => `${x(p.h)},${yK(p.kw)}`).concat(fs.low.slice().reverse().map((p) => `${x(p.h)},${yK(p.kw)}`)).join(" "), fill: "var(--v2-sun)", "fill-opacity": 0.18 }, svg);
+        svgEl("polygon", { points: `${x(fs.mid[0].h)},${base} ${poly(fs.mid, yK)} ${x(fs.mid[fs.mid.length - 1].h)},${base}`, fill: "var(--v2-sun)", "fill-opacity": 0.2 }, svg);
+        svgEl("polyline", { points: poly(fs.mid, yK), fill: "none", stroke: "var(--v2-sun)", "stroke-width": 1.5, "stroke-dasharray": "4 3" }, svg);
+      }
     }
-    if (fcl && fcl.mid.length) line([fcl.mid], yL, { stroke: "var(--v2-battery)", "stroke-width": 2.5, "stroke-dasharray": "2 3" });
-    line(v.level, yL, { stroke: "var(--v2-battery)", "stroke-width": 2.5 });
-    v.importSteps.forEach((s) => svgEl("line", { x1: x(s.a), x2: x(s.b), y1: yP(s.y), y2: yP(s.y), stroke: "var(--v2-price)", "stroke-width": 2, "stroke-dasharray": s.slot ? "5 3" : "none" }, svg));   // a smart slot stays dashed once it has run
-    v.exportSteps.forEach((s) => svgEl("line", { x1: x(s.a), x2: x(s.b), y1: yP(s.y), y2: yP(s.y), stroke: "var(--m-export)", "stroke-width": 1.5, "stroke-dasharray": "2 3" }, svg));
-    const dotted = (steps, col) => steps.forEach((s) => svgEl("line", { x1: x(s.a), x2: x(s.b), y1: yP(s.y), y2: yP(s.y), stroke: col, "stroke-width": 1.3, "stroke-opacity": 0.7, "stroke-dasharray": "1 3" }, svg));
-    (fcl ? fcl.steps : []).forEach((q) => {
-      svgEl("line", { x1: x(q.a), x2: x(q.b), y1: yP(q.importP), y2: yP(q.importP), stroke: "var(--v2-price)", "stroke-width": 2, "stroke-opacity": 0.7, "stroke-dasharray": q.slot || q.estimated ? "5 3" : "none" }, svg);
-      if (q.exportP !== null && q.exportP !== undefined) svgEl("line", { x1: x(q.a), x2: x(q.b), y1: yP(q.exportP), y2: yP(q.exportP), stroke: "var(--m-export)", "stroke-width": 1.5, "stroke-opacity": 0.7, "stroke-dasharray": "2 3" }, svg);
+    energy.forEach((e) => {                              // grid import and export as narrow bars; the car outlined (it is part of the load)
+      const inset = (e.b - e.a) * 0.2;
+      if (!hid.has("energy")) {
+        if (e.inK) bar(e.a + inset, e.b - inset, e.inK * 2, "var(--v2-price)", 0.65);
+        if (e.outK) bar(e.a + inset, e.b - inset, e.outK * 2, "var(--m-export)", 0.65);
+      }
+      if (e.car && !hid.has("car")) svgEl("rect", { x: x(e.a) + 0.5, y: yK(e.car * 2), width: Math.max(1, x(e.b) - x(e.a) - 1), height: base - yK(e.car * 2), fill: "var(--primary-text-color)", "fill-opacity": 0.14, stroke: "var(--primary-text-color)", "stroke-opacity": 0.55 }, svg);
     });
-    if (!hid.has("buy")) dotted(v.buySteps, "var(--v2-buy)");
-    if (!hid.has("sell")) dotted(v.sellSteps, "var(--v2-sell)");
+    if (!hid.has("house")) {
+      const runs = []; let cur = null;
+      (v.houseActual || []).forEach((e) => { if (cur && Math.abs(cur[cur.length - 1].b - e.a) < 1e-6) cur.push(e); else { cur = [e]; runs.push(cur); } });
+      runs.forEach((r) => svgEl("polyline", { points: r.map((e) => `${x(e.a)},${yK(e.kw)} ${x(e.b)},${yK(e.kw)}`).join(" "), fill: "none", stroke: "var(--v2-house)", "stroke-width": 1.7 }, svg));
+      if (fs && fs.house.length) svgEl("polyline", { points: poly(fs.house, yK), fill: "none", stroke: "var(--v2-house)", "stroke-width": 1.7, "stroke-dasharray": "4 3" }, svg);
+    }
+    // ---- the main plot: prices and value (pence), then the battery on top
+    const steps = (list, key, col, attrs) => list.forEach((s) => { if (s[key] !== null && s[key] !== undefined) svgEl("line", Object.assign({ x1: x(s.a), x2: x(s.b), y1: yP(s[key]), y2: yP(s[key]), stroke: col }, attrs(s)), svg); });
+    if (!hid.has("imp")) {
+      steps(v.importSteps, "y", "var(--v2-price)", (s) => ({ "stroke-width": 2, "stroke-dasharray": s.slot ? "5 3" : "none" }));      // a smart slot stays dashed once it has run
+      steps(fcl ? fcl.steps : [], "importP", "var(--v2-price)", (q) => ({ "stroke-width": 2, "stroke-opacity": 0.7, "stroke-dasharray": q.slot || q.estimated ? "5 3" : "none" }));
+    }
+    if (!hid.has("exp")) {
+      steps(v.exportSteps, "y", "var(--m-export)", () => ({ "stroke-width": 1.5, "stroke-dasharray": "2 3" }));
+      steps(fcl ? fcl.steps : [], "exportP", "var(--m-export)", () => ({ "stroke-width": 1.5, "stroke-opacity": 0.7, "stroke-dasharray": "2 3" }));
+    }
+    const dotted = () => ({ "stroke-width": 1.3, "stroke-opacity": 0.7, "stroke-dasharray": "1 3" });
+    if (!hid.has("buy")) steps(v.buySteps, "y", "var(--v2-buy)", dotted);
+    if (!hid.has("sell")) steps(v.sellSteps, "y", "var(--v2-sell)", dotted);
     if (!hid.has("value")) {
       line(v.value, yP, { stroke: "var(--v2-good)", "stroke-width": 2.2 });
       if (fcl && fcl.value.length) line([fcl.value], yP, { stroke: "var(--v2-good)", "stroke-width": 2.2, "stroke-dasharray": "6 3", "stroke-opacity": 0.8 });
     }
-    title(priceTop - 8, "Prices (dashed: smart slot), buy and sell lines and the value of a stored kWh (pence per kWh)");
-    const mid = enTop + enH / 2, yE = (k) => (k / v.energyMax) * (enH / 2 - 4);
-    const yS = (kw) => sunTop + sunH - (kw / v.sunMax) * sunH;
-    if (hasE) {                                          // grid energy per half-hour: import up, export down; the car outlined (it is part of the load)
-      svgEl("line", { x1: 0, x2: plotW, y1: mid, y2: mid, stroke: "var(--divider-color)" }, svg);
-      svgEl("text", { x: 38, y: mid + 4, "text-anchor": "end", "font-size": 11, fill: muted }, axl, "0");
-      svgEl("text", { x: 38, y: mid - yE(v.energyMax) + 4, "text-anchor": "end", "font-size": 11, fill: muted }, axl, `${v.energyMax}`);
-      title(enTop - 8, flowBars ? "Grid power as it happened, as kWh per half-hour: import up, export down; grey: the car" : "Grid energy per half-hour (kWh): import up, export down; outline: the car");
-      (flowBars || v.energy).forEach((e) => {
-        const inset = flowBars ? 0 : 1;
-        const bx = x(e.a) + inset, bw = Math.max(1, x(e.b) - x(e.a) - 2 * inset);
-        if (e.inK) svgEl("rect", { x: bx, y: mid - yE(e.inK), width: bw, height: yE(e.inK), fill: "var(--v2-price)", "fill-opacity": 0.75 }, svg);
-        if (e.outK) svgEl("rect", { x: bx, y: mid, width: bw, height: yE(e.outK), fill: "var(--m-export)", "fill-opacity": 0.75 }, svg);
-        if (e.car && flowBars) svgEl("rect", { x: bx, y: mid - yE(e.car), width: bw, height: yE(e.car), fill: "var(--primary-text-color)", "fill-opacity": 0.28 }, svg);
-        else if (e.car) svgEl("rect", { x: bx + 1, y: mid - yE(e.car), width: Math.max(1, bw - 2), height: yE(e.car), fill: "none", stroke: "var(--primary-text-color)", "stroke-width": 1.2, "stroke-opacity": 0.8 }, svg);
-      });
-    }
-    if (hasS) {                                          // the sun and the house in kW: as they happened, then as expected (paler, dashed)
-      const fs = v.forecast ? v.forecast.sun : null;
-      svgEl("line", { x1: 0, x2: plotW, y1: sunTop + sunH, y2: sunTop + sunH, stroke: "var(--divider-color)" }, svg);
-      svgEl("text", { x: 38, y: sunTop + sunH + 4, "text-anchor": "end", "font-size": 11, fill: muted }, axl, "0");
-      svgEl("text", { x: 38, y: sunTop + 4, "text-anchor": "end", "font-size": 11, fill: muted }, axl, `${v.sunMax} kW`);
-      title(sunTop - 8, fs ? "Sun and house (kW): as they happened, then expected (dashed)" : "Sun and house (kW), as they happened");
-      (v.sunActual || []).forEach((e) => { if (e.kw > 0) svgEl("rect", { x: x(e.a), y: yS(e.kw), width: Math.max(1, x(e.b) - x(e.a)), height: sunTop + sunH - yS(e.kw), fill: "var(--v2-sun)", "fill-opacity": 0.45 }, svg); });
-      const runs = []; let cur = null;
-      (v.houseActual || []).forEach((e) => { if (cur && Math.abs(cur[cur.length - 1].b - e.a) < 1e-6) cur.push(e); else { cur = [e]; runs.push(cur); } });
-      runs.forEach((r) => svgEl("polyline", { points: r.map((e) => `${x(e.a)},${yS(e.kw)} ${x(e.b)},${yS(e.kw)}`).join(" "), fill: "none", stroke: "var(--v2-house)", "stroke-width": 1.5 }, svg));
-      if (fs && fs.mid.length) {
-        if (fs.high.length && fs.low.length) svgEl("polygon", { points: fs.high.map((p) => `${x(p.h)},${yS(p.kw)}`).concat(fs.low.slice().reverse().map((p) => `${x(p.h)},${yS(p.kw)}`)).join(" "), fill: "var(--v2-sun)", "fill-opacity": 0.18 }, svg);
-        const midPts = fs.mid.map((p) => `${x(p.h)},${yS(p.kw)}`).join(" ");
-        svgEl("polygon", { points: `${x(fs.mid[0].h)},${sunTop + sunH} ${midPts} ${x(fs.mid[fs.mid.length - 1].h)},${sunTop + sunH}`, fill: "var(--v2-sun)", "fill-opacity": 0.22 }, svg);
-        svgEl("polyline", { points: midPts, fill: "none", stroke: "var(--v2-sun)", "stroke-width": 1.5, "stroke-dasharray": "4 3" }, svg);
-        if (fs.house.length) svgEl("polyline", { points: fs.house.map((p) => `${x(p.h)},${yS(p.kw)}`).join(" "), fill: "none", stroke: "var(--v2-house)", "stroke-width": 1.8, "stroke-dasharray": "4 3" }, svg);
+    if (!hid.has("battery")) {
+      if (fcl && fcl.low.length > 1 && fcl.high.length > 1) {   // the likely range from now on
+        const edge = fcl.high.map((p) => `${x(p.h)},${yL(p.y)}`).concat(fcl.low.slice().reverse().map((p) => `${x(p.h)},${yL(p.y)}`)).join(" ");
+        svgEl("polygon", { points: edge, fill: "var(--v2-battery)", "fill-opacity": 0.14 }, svg);
       }
+      if (fcl && fcl.mid.length) line([fcl.mid], yL, { stroke: "var(--v2-battery)", "stroke-width": 3, "stroke-dasharray": "6 4" });
+      line(v.level, yL, { stroke: "var(--v2-battery)", "stroke-width": 3 });
+    }
+    if (v.floor) {
+      svgEl("line", { x1: 0, x2: plotW, y1: yL(v.floor), y2: yL(v.floor), stroke: "var(--m-export)", "stroke-opacity": 0.8, "stroke-dasharray": "2 5" }, svg);
+      svgEl("text", { x: plotW - 4, y: yL(v.floor) - 4, "text-anchor": "end", "font-size": 10.5, fill: "var(--m-export)" }, svg, `hard floor ${v.floor}%`);
     }
     if (v.dayEndH !== null && v.dayEndH < v.spanH - 0.01) {                 // today runs on into tomorrow: mark midnight
-      svgEl("line", { x1: x(v.dayEndH), x2: x(v.dayEndH), y1: topY, y2: H - 30, stroke: "var(--divider-color)", "stroke-width": 1.5, "stroke-dasharray": "2 4" }, svg);
+      svgEl("line", { x1: x(v.dayEndH), x2: x(v.dayEndH), y1: topY, y2: base, stroke: "var(--secondary-text-color)", "stroke-width": 1.2, "stroke-opacity": 0.6, "stroke-dasharray": "2 4" }, svg);
     }
-    const bottom = H - 30;
+    if (!hid.has("replan")) v.replans.forEach((rh) => svgEl("line", { x1: x(rh), x2: x(rh), y1: base + 1, y2: base + 8, stroke: "var(--primary-text-color)", "stroke-width": 1.5, "stroke-opacity": 0.7 }, svg));
     if (v.nowH !== null && v.nowH !== undefined) {         // the present moment
-      svgEl("line", { x1: x(v.nowH), x2: x(v.nowH), y1: G.T, y2: bottom, stroke: "var(--error-color, #e53935)", "stroke-width": 1.5 }, svg);
-      svgEl("text", { x: x(v.nowH) + 3, y: bottom + 12, "font-size": 11, fill: "var(--error-color, #e53935)" }, svg, "Now");
+      svgEl("line", { x1: x(v.nowH), x2: x(v.nowH), y1: G.T, y2: base, stroke: "var(--error-color, #e53935)", "stroke-width": 1.5 }, svg);
+      svgEl("text", { x: x(v.nowH), y: H - 1, "text-anchor": "middle", "font-size": 11, fill: "var(--error-color, #e53935)" }, svg, "Now");
     }
-    const cursor = svgEl("line", { x1: 0, x2: 0, y1: G.T, y2: bottom, stroke: "var(--primary-text-color)", "stroke-width": 1, "stroke-opacity": 0.6, visibility: "hidden", "pointer-events": "none" }, svg);
+    // ---- the cursor: a figure where it meets each line shown
+    const cursor = svgEl("line", { x1: 0, x2: 0, y1: G.T, y2: base, stroke: "var(--primary-text-color)", "stroke-width": 1, "stroke-opacity": 0.6, visibility: "hidden", "pointer-events": "none" }, svg);
     const clock = (hr) => v2Hm(new Date(v.t0 + hr * HOUR_MS).toISOString());
     const read = this.shadowRoot.getElementById("hread");
     const probeG = svgEl("g", { "pointer-events": "none" }, svg);
-    // a number floating where the cursor meets its line: dot, then the figure on a card-coloured chip (right of the cursor, left near the right edge)
-    const tag = (px, py, text, colour, taken) => {
-      let ty = py;
-      while (taken.some((t) => Math.abs(t - ty) < 14)) ty += 14;
-      taken.push(ty);
-      const w = text.length * 6.4 + 8, left = px > plotW - w - 16, bx = left ? px - 8 - w : px + 8;
-      if (py !== null) svgEl("circle", { cx: px, cy: py, r: 3.5, fill: colour, stroke: "var(--card-background-color)", "stroke-width": 1 }, probeG);
-      svgEl("rect", { x: bx, y: ty - 8, width: w, height: 15, rx: 4, fill: "var(--card-background-color)", "fill-opacity": 0.88, stroke: colour, "stroke-opacity": 0.6 }, probeG);
-      svgEl("text", { x: bx + 4, y: ty + 3.5, "font-size": 11, "font-weight": 600, fill: colour }, probeG, text);
-    };
     const paint = (hr) => {
       cursor.setAttribute("x1", x(hr)); cursor.setAttribute("x2", x(hr)); cursor.setAttribute("visibility", "visible");
       while (probeG.firstChild) probeG.removeChild(probeG.firstChild);
       const lines = v2HistoryReadout(v, hr, clock);
-      if (read && lines.length) read.textContent = lines.slice(0, 3).join(" · ");     // the time, the mode and why; the numbers float on the chart
+      const upTo = lines.findIndex((t) => t.startsWith("Battery:"));             // the time, the mode, what ends it and why; the numbers float on the chart
+      if (read && lines.length) read.textContent = lines.slice(0, upTo > 0 ? upTo : 2).join(" · ");
       const q = v2HistoryProbe(v, hr), px = x(hr);
       if (!q) return;
-      const pct = (n) => `${Math.round(n)}%`, kw1 = (n) => `${n.toFixed(1)} kW`;
       const time = clock(hr), tw = time.length * 6.4 + 10;
-      svgEl("rect", { x: Math.min(Math.max(px - tw / 2, 0), plotW - tw), y: topY - 15, width: tw, height: 14, rx: 4, fill: "var(--primary-text-color)" }, probeG);
-      svgEl("text", { x: Math.min(Math.max(px, tw / 2), plotW - tw / 2), y: topY - 5, "text-anchor": "middle", "font-size": 10.5, "font-weight": 600, fill: "var(--card-background-color)" }, probeG, time);
-      const lvl = [];
-      if (q.battery !== null) tag(px, yL(q.battery), `${pct(q.battery)}${q.low !== null && q.high !== null ? ` (${Math.round(q.low)}–${Math.round(q.high)})` : ""}`, "var(--v2-battery)", lvl);
-      const pr = [];
-      if (q.importP !== null && q.importP !== undefined) tag(px, yP(q.importP), `${q.importP.toFixed(1)}p`, "var(--v2-price)", pr);
-      if (q.value !== null && !hid.has("value")) tag(px, yP(q.value), `value ${q.value.toFixed(1)}p`, "var(--v2-good)", pr);
-      if (hasE && q.grid) {
-        const g = q.grid, base = g.kind === "export" ? mid + yE(g.kw / 2) : mid - yE(g.kw / 2), en = [];
-        tag(px, base, g.kind === "quiet" ? "grid 0" : `${g.kind === "import" ? "import" : "export"} ${kw1(g.kw)}`, g.kind === "export" ? "var(--m-export)" : "var(--v2-price)", en);
-        if (q.car) tag(px, mid - yE(q.car / 2), `car ${kw1(q.car)}`, "var(--primary-text-color)", en);
-      }
-      if (hasS) {
-        const su = [];
-        if (q.sun !== null) tag(px, yS(q.sun), `sun ${kw1(q.sun)}${q.sunLow !== null && q.sunHigh !== null ? ` (${q.sunLow.toFixed(1)}–${q.sunHigh.toFixed(1)})` : ""}`, "var(--v2-sun)", su);
-        if (q.house !== null) tag(px, yS(q.house), `house ${kw1(q.house)}`, "var(--v2-house)", su);
-      }
+      svgEl("rect", { x: Math.min(Math.max(px - tw / 2, 0), plotW - tw), y: topY - 18, width: tw, height: 14, rx: 4, fill: "var(--primary-text-color)" }, probeG);
+      svgEl("text", { x: Math.min(Math.max(px, tw / 2), plotW - tw / 2), y: topY - 8, "text-anchor": "middle", "font-size": 10.5, "font-weight": 600, fill: "var(--card-background-color)" }, probeG, time);
+      const labels = chartLabels(v, q, hid, { yL, yP, yK });
+      const placed = spreadLabels(labels.map((l) => l.y), 17, topY + 4, base - 2);
+      labels.forEach((l, i) => {
+        const w = l.text.length * 6.4 + 10, ty = placed[i];
+        const left = px - scroller.scrollLeft > boxW - w - 14, bx = left ? px - 10 - w : px + 10;     // flip at the right edge of what is on screen
+        svgEl("line", { x1: px, y1: l.y, x2: left ? bx + w : bx, y2: ty, stroke: l.colour, "stroke-opacity": 0.7 }, probeG);
+        svgEl("circle", { cx: px, cy: l.y, r: 3.5, fill: l.colour, stroke: "var(--card-background-color)", "stroke-width": 1 }, probeG);
+        svgEl("rect", { x: bx, y: ty - 8, width: w, height: 15.5, rx: 4, fill: "var(--card-background-color)", "fill-opacity": 0.92, stroke: l.colour, "stroke-opacity": 0.8 }, probeG);
+        svgEl("text", { x: bx + 5, y: ty + 3.5, "font-size": 11, "font-weight": 600, fill: l.colour }, probeG, l.text);
+      });
     };
     const at = (ev) => {
       const r = svg.getBoundingClientRect();
@@ -8764,9 +8798,8 @@ class PowerEngineV2HistoryCard extends PowerEngineV2Card {
     };
     svg.addEventListener("pointermove", at);
     svg.addEventListener("pointerdown", at);
-    if (this._sel && this._sel.date === v.date) paint(this._sel.hour);          // a redraw keeps the time you picked
-    (hid.has("replan") ? [] : v.replans).forEach((rh) => svgEl("line", { x1: x(rh), x2: x(rh), y1: H - 26, y2: H - 17, stroke: "var(--primary-text-color)", "stroke-width": 1.5, "stroke-opacity": 0.7 }, svg));
     this._placeScroll(scroller, v, pph, plotW, boxW);
+    if (this._sel && this._sel.date === v.date) paint(this._sel.hour);          // a redraw keeps the time you picked
   }
   /** Where the scroll box opens: on the default view (VIEW_PAST_HOURS before now, or the start of a past day) until the person scrolls;
    *  after that where they left it, kept by the time at its left edge so a redraw does not move it. */
@@ -9651,7 +9684,7 @@ class PowerEngineFlowCard extends PowerEngineV2Card {
 });
 
 if (typeof module !== "undefined") {
-  module.exports = { HOUSE_GROUPS, TOPIC_GROUP, routerDraft, routerFromLegacy, withRouter, routerConfig, routerChannelConfig, routerProblem, routeCells, routesFromCells, notifyKinds, newChannelName, NOTIFY_KINDS, whatsappTargets, parseWhatsappTargets, withWhatsapp, catalogueAttrs, alexaSpeakerKinds, alexaTestPayload, ALEXA_TEST_EVENT, alexaDraft, parseHoursBefore, alexaSpeakerName, ALEXA_DEFAULT, v2HistoryProbe, v2Forecast, v2ForecastLastDay, v2HistoryReadout, V2_FLOWS, V2_HISTORY_HINT, runRows, REPLAN_EVENT, replanStatus, plannedImportP, hasUpdateService, roleNeed, setupRows, setupSummary, otherControllerValue, effectiveOtherController, guardRolesShown, otherControllerPrompt, testsPauseHint, OTHER_UNSET_PROMPT, GUARD_ROLES, v2Preview, previewLabel, previewBanner, V2_PREVIEW_LINE, historyDayPayload, shiftHistoryDay, demoNeedsReload, DEMO_WAIT, asBool, FEATURES, FEATURE_DEFAULTS, parseSignNote, readout, inUseFor, nowText, instantProblem, effectiveRole, suggestEntity, initialDraft, buildConfig, slugify, summariseAttribute, settingProblem, testSummary, dampingNote, configEntities, diagStates, diagFileName, scrubReport, reportFileName, reportIssueUrl, REPORT_TEMPLATE, diagHistoryIds, peRepos, refreshUpdates, versionLine, logRows, logWhen, escHtml, findRcEntities, controlEntities, chartPts, chartClose, chartWindow, chartTimeTicks, chartNiceTicks, chartAxisRange, chartSmoothPath, chartStepPath, chartReadout, chartModel, CHART_DEFS, flowNum, flowFmt, flowDuration, flowBatteryNote, flowFigures, flowModel, FLOW_ENTITIES, liveLine, TESTS, measuredText, simHistoryPlan, monthRange, topicPlan, roleNeed, matchesSearch, TOPICS, CARD_VERSION, waterfallRows, waterfallCustom, waterfallSteps, costsRange, costsDaily, costsHistoryRows, costsGrouping, costsGroups, costsGroupBars, costsEventDays, costsEventsOf, costsSummary, costsTodayInfo, costsBars, peParts, costsDayLabel, shownValue, sectionOpen, sectionsLoad, SECTIONS_KEY, overnightReadout, waterfallScale, pct, waterfallShortLabel, compactGbp, fillNames, peRunning, setupRows, setupSummary, demoView, demoEventPayload, configPath, showDemoLink, DEMO_DAYS, NOTIFY_EVENTS, SCREEN, NAME_FALLBACK, SITE_KINDS, SITE_WARNING, SITE_RETEST, siteInfo, siteFirmwareOptions, siteVariant, siteFromSelection, siteChooseInverter, siteNeedsWarning, siteDetectedLine, siteOptionLabel, freeLoadDraft, buildFreeLoads, DEVICE_INPUTS, deviceDraft, deviceNewId, buildDevices, deviceReadout,
+  module.exports = { HOUSE_GROUPS, TOPIC_GROUP, routerDraft, routerFromLegacy, withRouter, routerConfig, routerChannelConfig, routerProblem, routeCells, routesFromCells, notifyKinds, newChannelName, NOTIFY_KINDS, whatsappTargets, parseWhatsappTargets, withWhatsapp, catalogueAttrs, alexaSpeakerKinds, alexaTestPayload, ALEXA_TEST_EVENT, alexaDraft, parseHoursBefore, alexaSpeakerName, ALEXA_DEFAULT, v2HistoryProbe, chartLabels, spreadLabels, COMBINED_KEYS, v2Forecast, v2ForecastLastDay, v2HistoryReadout, V2_FLOWS, V2_HISTORY_HINT, runRows, REPLAN_EVENT, replanStatus, plannedImportP, hasUpdateService, roleNeed, setupRows, setupSummary, otherControllerValue, effectiveOtherController, guardRolesShown, otherControllerPrompt, testsPauseHint, OTHER_UNSET_PROMPT, GUARD_ROLES, v2Preview, previewLabel, previewBanner, V2_PREVIEW_LINE, historyDayPayload, shiftHistoryDay, demoNeedsReload, DEMO_WAIT, asBool, FEATURES, FEATURE_DEFAULTS, parseSignNote, readout, inUseFor, nowText, instantProblem, effectiveRole, suggestEntity, initialDraft, buildConfig, slugify, summariseAttribute, settingProblem, testSummary, dampingNote, configEntities, diagStates, diagFileName, scrubReport, reportFileName, reportIssueUrl, REPORT_TEMPLATE, diagHistoryIds, peRepos, refreshUpdates, versionLine, logRows, logWhen, escHtml, findRcEntities, controlEntities, chartPts, chartClose, chartWindow, chartTimeTicks, chartNiceTicks, chartAxisRange, chartSmoothPath, chartStepPath, chartReadout, chartModel, CHART_DEFS, flowNum, flowFmt, flowDuration, flowBatteryNote, flowFigures, flowModel, FLOW_ENTITIES, liveLine, TESTS, measuredText, simHistoryPlan, monthRange, topicPlan, roleNeed, matchesSearch, TOPICS, CARD_VERSION, waterfallRows, waterfallCustom, waterfallSteps, costsRange, costsDaily, costsHistoryRows, costsGrouping, costsGroups, costsGroupBars, costsEventDays, costsEventsOf, costsSummary, costsTodayInfo, costsBars, peParts, costsDayLabel, shownValue, sectionOpen, sectionsLoad, SECTIONS_KEY, overnightReadout, waterfallScale, pct, waterfallShortLabel, compactGbp, fillNames, peRunning, setupRows, setupSummary, demoView, demoEventPayload, configPath, showDemoLink, DEMO_DAYS, NOTIFY_EVENTS, SCREEN, NAME_FALLBACK, SITE_KINDS, SITE_WARNING, SITE_RETEST, siteInfo, siteFirmwareOptions, siteVariant, siteFromSelection, siteChooseInverter, siteNeedsWarning, siteDetectedLine, siteOptionLabel, freeLoadDraft, buildFreeLoads, DEVICE_INPUTS, deviceDraft, deviceNewId, buildDevices, deviceReadout,
   wizardDeviceName, wizardInUse, wizardOthers, wizardUsedEntities, wizardPlantFromDevice, wizardPlantId, EXPORT_FORMAT, EXPORT_VERSION, EXPORT_STATE_MAX, wizardInfo, wizardFacts, wizardMatch, wizardCandidates, wizardRoles, wizardSuggest, wizardPlantGuess, wizardMissing, wizardWatts, wizardSignCheck, wizardBalance, scrubText, buildCandidateExport, candidateFileName, wizardEnergyDevices,
   SYSTEM_DRAFT_KEY, systemKinds, systemItems, systemMissingParts, opsSet, opsRemove, opsUndoRemove, opsTag, opsSummary, applyOps, featuresLeftOut, buildApplyConfig, equipmentOf, systemFingerprint, overlayEquipment, systemImpact, systemDraftLoad, systemDraftSave,
   OVERRIDE_MODES, OVERRIDE_PERIODS, OVERRIDE_MAX_SLOTS, inverterWords, overrideEndOptions, overridePayload, overrideView, overrideSummary,

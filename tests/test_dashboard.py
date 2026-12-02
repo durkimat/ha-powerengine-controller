@@ -273,3 +273,11 @@ def test_slot_table_copes_with_every_status_a_slot_can_have():
     text = env.from_string(card["content"].replace("<<supplier>>", "EDF")).render(
         state_attr=lambda entity, name: attrs if name == "slots" else None)
     assert text.count("| Mon |") == len(statuses)
+
+
+def test_engine_v2_page_has_one_chart_and_the_value_map_without_the_timeline():
+    text = open(SOURCE, encoding="utf-8").read()
+    page = text[text.index("# BEGIN view-engine-v2"):text.index("# END view-engine-v2")]
+    assert page.count("custom:powerengine-v2-history-card") == 1
+    assert page.index("powerengine-v2-history-card") < page.index("powerengine-v2-plan-card")
+    assert "timeline: false" in page
