@@ -2,6 +2,17 @@
 
 Every release lists **Behaviour changes** (anything that changes what PowerEngine does to your system) first.
 
+## 0.9.240 (beta)
+
+### Behaviour changes
+
+- **Long periods on the Costs "day by day" card are summarised.** Up to 31 days show day by day as before; longer periods show by week, and more than 120 days by month. Buttons choose By day, By week or By month. Select a week or month in the table to open its days. The chart has one group of bars per week or month.
+- **Grid event export is in the same table.** Where a period has events, a column shows the kWh exported in them (and, for a week or month, how many days had one). It is known only for the months whose event days are listed, so older rows show a dash.
+
+### Other
+
+- Card only: reload the page after updating. No Home Assistant restart is needed.
+
 ## 0.9.239 (beta)
 
 ### Behaviour changes
