@@ -945,6 +945,44 @@ test("costsBars and peParts: the day's five figures and the split of the PowerEn
   assert.ok(Math.abs(p.total - 1.5) < 1e-9);                                                // the three add up to tariff less the PowerEngine cost
 });
 
+const runOfDays = (from, n) => Array.from({ length: n }, (_, i) => {
+  const d = new Date(`${from}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + i);
+  return dayRow(d.toISOString().slice(0, 10), true, { none: 2, solar: 1.5, tariff: 1, actual_adj: 0.5 });
+});
+
+test("costsGrouping: a long period goes by week, a very long one by month, unless the person chooses", () => {
+  assert.deepEqual([1, 31, 32, 120, 121, 400].map((n) => h.costsGrouping(n)), ["day", "day", "week", "week", "month", "month"]);
+  assert.equal(h.costsGrouping(83, "month"), "month");
+  assert.equal(h.costsGrouping(83, "nonsense"), "week");
+});
+
+test("costsGroups: weeks start on Monday, months by calendar, labelled by the days there are, and nothing is lost", () => {
+  const rows = runOfDays("2026-09-11", 83);                                       // Fri 11 Sep to Wed 2 Dec
+  const weeks = h.costsGroups(rows, "week");
+  assert.equal(weeks[0].key, "2026-09-07");
+  assert.equal(weeks[0].rows.length, 3);                                          // Fri to Sun
+  assert.match(weeks[0].label, /^11 Sep\w* to 13 Sep/);
+  assert.equal(weeks[weeks.length - 1].rows.length, 3);                           // Mon 30 Nov to Wed 2 Dec
+  const months = h.costsGroups(rows, "month");
+  assert.deepEqual(months.map((g) => [g.key, g.rows.length]), [["2026-09", 20], ["2026-10", 31], ["2026-11", 30], ["2026-12", 2]]);
+  assert.equal(months[1].label, "October 2026");
+  for (const g of [weeks, months, h.costsGroups(rows, "day")]) assert.equal(g.reduce((a, x) => a + x.rows.length, 0), 83);
+  const oct = h.costsGroupBars(months[1].rows);
+  assert.deepEqual(oct.map((b) => b.key), ["none", "solar", "tariff", "pe", "net"]);
+  assert.equal(oct[0].value, 62);
+});
+
+test("costsEventsOf: exported kWh for the listed days, and unknown for days before the list", () => {
+  const events = h.costsEventDays({ months: [{ month: "2026-09" }, { month: "2026-10", ev_days: [["2026-10-02", 3.5, 4, 0.5, 3.5, 0, 0]] },
+    { month: "2026-11", ev_days: [["2026-11-27", 3.7, 4.3, 0.6, 3.7, 0, 0]] }] });
+  assert.equal(events.since, "2026-10");
+  assert.deepEqual(h.costsEventsOf(runOfDays("2026-10-01", 31), events), { n: 1, kwh: 3.5 });
+  assert.deepEqual(h.costsEventsOf(runOfDays("2026-11-01", 3), events), { n: 0, kwh: 0 });
+  assert.equal(h.costsEventsOf(runOfDays("2026-09-11", 25), events), null);       // reaches before the list
+  assert.equal(h.costsEventsOf(runOfDays("2026-10-01", 3), h.costsEventDays(null)), null);
+});
+
 test("catalogueAttrs joins a catalogue split across numbered sensors, and waits for a missing part", () => {
   const st = (attrs, state = "1") => ({ state, attributes: attrs });
   const one = { "sensor.pe_map_catalogue": st({ roles: [{ key: "a" }] }) };
