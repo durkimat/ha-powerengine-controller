@@ -972,6 +972,18 @@ null
 ]
 },
 {
+"t": "2026-09-27T21:46:00+00:00",
+"svc": "logbook/log"
+},
+{
+"t": "2026-09-27T21:46:00+00:00",
+"svc": "persistent_notification/create"
+},
+{
+"t": "2026-09-27T21:46:00+00:00",
+"warning": "Car charger: The last 3 requests to EDF for smart-charge slots changed nothing. Check the Zappi and that smart charging is working in the supplier's app."
+},
+{
 "t": "2026-09-27T21:50:00+00:00",
 "plan": "EEEECCCCEEEECCCCCsssssssssssssss",
 "soc": [

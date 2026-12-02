@@ -1848,6 +1848,14 @@ null
 },
 {
 "t": "2026-09-27T22:01:00+00:00",
+"svc": "logbook/log"
+},
+{
+"t": "2026-09-27T22:01:00+00:00",
+"svc": "persistent_notification/create"
+},
+{
+"t": "2026-09-27T22:01:00+00:00",
 "svc": "number/set_value",
 "entity_id": "number.solis_inverter_battery_control_override_discharge_power",
 "value": 3000
@@ -1863,6 +1871,10 @@ null
 "svc": "number/set_value",
 "entity_id": "number.solis_inverter_battery_control_override_discharge_power",
 "value": 3000
+},
+{
+"t": "2026-09-27T22:01:00+00:00",
+"warning": "Car charger: The last 3 requests to EDF for smart-charge slots changed nothing. Check the Zappi and that smart charging is working in the supplier's app."
 },
 {
 "t": "2026-09-27T22:01:00+00:00",

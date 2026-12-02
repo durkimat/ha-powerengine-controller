@@ -61,6 +61,7 @@ from pe_core.announce import whatsapp_targets
 from pe_core.background import Worker
 from pe_core.carstop import RESTORE_LIMIT_S, CarStop
 from pe_core.certainty import Certainty
+from pe_core.chargerwatch import NOT_MAPPED, ChargerWatch, Facts
 from pe_core.checks import OK, blocking, check, degraded, summarise
 from pe_core.commands import from_pe_command, from_service
 from pe_core.compare import results as compare_results
@@ -128,7 +129,7 @@ from pe_core.journal import WriteJournal, day_summary, is_staged
 from pe_core.loadstore import LoadStore
 from pe_core.lowwrite import Study as LowWriteStudy
 from pe_core.modes import ACTIVE, GUARDS, PAUSED, UNVERIFIED, effective_mode, guard_problems, guard_status
-from pe_core.names import build_names, default_names, fill, neutral_names, set_current
+from pe_core.names import N, build_names, default_names, fill, neutral_names, set_current
 from pe_core.notify import Notifier, axle_message, daily_message, free_message, health_message, input_message
 from pe_core.optimiser import compare, optimise
 from pe_core.planner import make_plan, params_from, plan_entity_states, slot_certainty_rows
@@ -685,6 +686,7 @@ class Engine:
                 self._watch_events(readings)
                 self._announce_event(readings)
                 self._car_stop_step(readings)
+                self._charger_watch_step(readings)
                 self._heating_setback_step(readings)
                 self._free_loads_step(readings)
                 self._event_finish_step(readings)
@@ -2446,6 +2448,62 @@ class Engine:
         self._deliver(Message("health", f"carstop:restore:{r.now.date().isoformat()}", "Car charger not restored",
                               text, speech=text, expires=r.now + timedelta(hours=24)), r.now)
 
+    def _charger_watch_file(self):
+        return os.path.join(os.path.dirname(self._save_path()), "charger_watch.json")
+
+    def _charger_watch_state(self) -> ChargerWatch:
+        watch = self.__dict__.get("_charger_watch")
+        if watch is None:
+            try:
+                with open(self._charger_watch_file(), encoding="utf-8") as fh:
+                    watch = ChargerWatch(json.load(fh))
+            except (OSError, ValueError):
+                watch = ChargerWatch()
+            self._charger_watch = watch
+        return watch
+
+    def _charger_watch_step(self, r):
+        """Say so when the car charger is in a state that quietly stops smart charging (pe_core/chargerwatch.py):
+        a health notification, once for each fault. Nothing is changed, and nothing here may stop the cycle."""
+        try:
+            self._watch_charger(r)
+        except Exception as err:
+            self.log(f"Car charger watch failed: {err!r}", level="WARNING")
+
+    def _watch_charger(self, r):
+        if self._demo or self.cfg is None or not (self._role_entity("ev_plug_status")
+                                                  or self._role_entity("ev_charge_mode")):
+            return
+        watch = self._charger_watch_state()
+        mode_eid, state_eid = self._role_entity("ev_charge_mode"), self._role_entity("smart_state")
+        try:
+            options = self.host.get_state(mode_eid, attribute="options") if mode_eid else None
+            smart_state = self.host.get_state(state_eid) if state_eid else None
+        except Exception:
+            options = smart_state = None
+        stop = self.__dict__.get("_car_stop")
+        before = watch.to_dict()
+        smart = getattr(self, "smart", None)
+        alerts = watch.step(Facts(
+            now=r.now, mode=r.ev_mode, mode_options=options if isinstance(options, list) else None,
+            plug=r.ev_plug if self._role_entity("ev_plug_status") else NOT_MAPPED,
+            plugged=r.ev_state() in ("plugged_in", "charging"), smart_state=smart_state,
+            busy=bool(r.axle_active or (stop is not None and stop.held)),
+            attempts=smart.attempts if smart is not None else [], charger=N("ev_charger"), supplier=N("supplier")))
+        for a in alerts:
+            self.log(f"Car charger: {a.text}", level="WARNING")
+            self._logbook(f"Car charger: {a.text}")
+            self._deliver(Message("health", f"chargerwatch:{a.key}:{r.now.isoformat(timespec='minutes')}", a.title,
+                                  a.text, speech=a.text, expires=r.now + timedelta(hours=24)), r.now)
+        if watch.to_dict() != before:
+            try:
+                with open(self._charger_watch_file(), "w", encoding="utf-8") as fh:
+                    json.dump(watch.to_dict(), fh)
+            except OSError as err:
+                self.log(f"Could not save the car charger watch: {err!r}", level="WARNING")
+        if watch.to_dict()["faults"] != before["faults"]:
+            self._health()                         # a fault appeared or cleared: the Health tab says so at once
+
     def _setback_file(self):
         return os.path.join(os.path.dirname(self._save_path()), "heating_setback.json")
 
@@ -4148,6 +4206,8 @@ class Engine:
                              whole_house=bool(feats.get("slots_whole_house", True)),
                              car_full=r.ev_complete() or self._car_idle(r),
                              skip_full=bool(feats.get("smart_skip_full_car", False)))
+        if worth[0] and str(r.ev_mode or "").strip().lower() == "stopped":
+            worth = (False, "the car charger is stopped")   # a request brings no slots: don't spend one
         active = self.mode.effective == "active"
         now_local = r.now.astimezone(self.tz) if self.tz else r.now
         a = self.smart.step(r.now, now_local, worth, options, st.get("state"), r.dispatches, active,
@@ -4562,6 +4622,8 @@ class Engine:
             if stopped:
                 h["findings"].append({"level": PROBLEM, "title": "Control stopped: inverter writes not confirmed",
                                       "detail": stopped})
+            if not self._demo:
+                h["findings"].extend(self._charger_watch_state().findings(self.tz))
             from pe_core.health import finding_key
             for x in h["findings"]:
                 x["key"] = finding_key(x)
