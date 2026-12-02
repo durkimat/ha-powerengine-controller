@@ -833,3 +833,68 @@ def test_the_peparts_split_of_a_day_adds_up_to_the_powerengine_step():
     step = next(s["value"] for s in waterfall([day], "yesterday")["steps"] if s["label"] == "PowerEngine")
     assert round(carried + plain + timing, 2) == -step == 2.98
     assert (round(carried, 2), round(plain, 2), round(timing, 2)) == (0.70, 1.96, 0.32)
+
+
+# --- the older days, packed by column (cost_history, _2, _3) ------------------------------------
+
+def _daily_row(day, n=1.0):
+    return {"date": day.isoformat(), "done": True, "none": 5.0 + n, "solar": 4.0, "tariff": 3.0, "actual_adj": 1.25,
+            "carry": -0.12, "events_metered": 0.0, "axle_income": 0.0, "self_use_adj": 2.5, "bin": 40.5, "bout": 38.2}
+
+
+def test_history_pack_holds_each_day_by_offset_and_field():
+    from datetime import date
+
+    from pe_core.costs import HISTORY_FIELDS, history_pack
+    rows = [_daily_row(date(2026, 9, 11), 1), _daily_row(date(2026, 9, 12), 2), _daily_row(date(2026, 9, 14), 3)]
+    p = history_pack(rows)                                         # 13 Sep has no record: its offset is skipped
+    assert (p["from"], p["to"], p["days"], p["d"]) == ("2026-09-11", "2026-09-14", 3, [0, 1, 3])
+    assert p["f"] == list(HISTORY_FIELDS) and len(p["x"]) == len(HISTORY_FIELDS)
+    assert p["x"][p["f"].index("none")] == [6.0, 7.0, 8.0]
+    assert history_pack([]) == {}
+
+
+def test_the_older_days_are_split_newest_first_and_each_sensor_fits_the_attribute_limit():
+    import json
+    from datetime import date, timedelta
+
+    from pe_core.costbook import HISTORY_KEYS, HISTORY_PER_SENSOR, history_entities
+    start = date(2026, 1, 1)
+    rows = [_daily_row(start + timedelta(days=i), i * 0.37) for i in range(370)]    # more than a year of figures
+    out = history_entities(rows)
+    assert list(out) == list(HISTORY_KEYS)
+    assert [out[k][0] for k in HISTORY_KEYS] == [HISTORY_PER_SENSOR, HISTORY_PER_SENSOR, 70]
+    assert out["cost_history"][1]["to"] == rows[-1]["date"]                       # the newest days come first
+    assert out["cost_history_2"][1]["to"] == rows[-1 - HISTORY_PER_SENSOR]["date"]
+    assert out["cost_history_3"][1]["from"] == rows[0]["date"]
+    for key in HISTORY_KEYS:
+        assert len(json.dumps(out[key][1], separators=(",", ":"))) < 12_000, key   # the limit is 16 KB
+    assert history_entities([])["cost_history"] == (0, {})
+
+
+def test_cost_entity_states_publishes_days_before_the_waterfall_window_as_history(tmp_path):
+    from datetime import date, timedelta
+
+    from pe_core.costbook import KEEP_DAYS, WATERFALL_WINDOW_DAYS, CostBook, cost_entity_states
+    today = date(2026, 12, 2)
+    book = CostBook(str(tmp_path), UTC)
+    first = today - timedelta(days=82)                       # 11 Sep
+
+    def summary(day, today_, *, scenario_params=None):
+        if day < first or day == today - timedelta(days=40):                       # one day with no record
+            return None
+        return {"date": day.isoformat(), "complete": day < today_, "energy": {"battery_in": 40.5, "battery_out": 38.2},
+                "scenarios": {k: 1.0 for k in ("none", "solar", "tariff", "actual_adj", "carry", "events_metered",
+                                               "axle_income", "self_use_adj")},
+                "steps": [], "actual": 1.0, "s0": 2.0}
+    book.summary = summary
+    sp = {"capacity": 18, "eff": 0.95, "floor_soc": 12, "max_kw": 4.8, "includes_ev": True}
+    states = cost_entity_states(book, today, [], sp)
+    recent = states["cost_waterfall"][1]["daily"]
+    assert recent[0]["date"] == (today - timedelta(days=WATERFALL_WINDOW_DAYS)).isoformat()   # as before
+    n, packed = states["cost_history"]
+    assert n == 50 and packed["from"] == first.isoformat()   # 51 days, one without a record
+    assert packed["to"] == (today - timedelta(days=WATERFALL_WINDOW_DAYS + 1)).isoformat()   # the day before the window
+    assert states["cost_history_2"] == (0, {}) and states["cost_history_3"] == (0, {})
+    assert KEEP_DAYS > WATERFALL_WINDOW_DAYS
+    assert "cost_history" not in cost_entity_states(book, today, [])                          # no config: no scenarios

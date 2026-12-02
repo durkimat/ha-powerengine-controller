@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import statistics
 from dataclasses import dataclass
+from datetime import date
 
 from .ledger import Ledger
 from .names import N
@@ -370,6 +371,22 @@ def daily_rows(days_summaries: list[dict]) -> list[dict]:
                     "bin": round(energy.get("battery_in") or 0.0, 2),
                     "bout": round(energy.get("battery_out") or 0.0, 2)})
     return out
+
+
+HISTORY_FIELDS = (*DAILY_FIELDS, "self_use_adj", "bin", "bout")
+
+
+def history_pack(rows: list[dict]) -> dict:
+    """Older days' `daily_rows` packed by column, so many more fit under Home Assistant's 16 KB attribute limit (one
+    row per day takes about 200 bytes; a day here takes about 70). Oldest first, every day complete. `d` is each
+    day's offset in days from `from`; `x` holds one list per field, in the order of `f`. The card unpacks it
+    (`costsHistoryRows`)."""
+    if not rows:
+        return {}
+    first = date.fromisoformat(rows[0]["date"])
+    return {"v": 1, "from": rows[0]["date"], "to": rows[-1]["date"], "days": len(rows),
+            "d": [(date.fromisoformat(r["date"]) - first).days for r in rows], "f": list(HISTORY_FIELDS),
+            "x": [[r.get(k, 0.0) for r in rows] for k in HISTORY_FIELDS]}
 
 
 def _steps_for(chosen: list[dict]) -> list[dict]:

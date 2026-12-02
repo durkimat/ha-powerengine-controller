@@ -12,7 +12,7 @@ import json
 import os
 from datetime import date, datetime, timedelta
 
-from .costs import METHOD_VERSION, SimDefault, daily_rows, day_summary, process, steps, waterfall
+from .costs import METHOD_VERSION, SimDefault, daily_rows, day_summary, history_pack, process, steps, waterfall
 from .energy import FLOW_VERSION, HalfHour
 from .ledger import Ledger
 from .names import N
@@ -362,6 +362,15 @@ class CostBook:
                 out.append(s)
         return out
 
+    def older(self, today: date, *, scenario_params: dict | None = None) -> list[dict]:
+        """Summaries of the days before the waterfall's window, back as far as KEEP_DAYS, oldest first."""
+        out = []
+        for i in range(KEEP_DAYS, WATERFALL_WINDOW_DAYS, -1):
+            s = self.summary(today - timedelta(days=i), today, scenario_params=scenario_params)
+            if s:
+                out.append(s)
+        return out
+
     def months(self, today: date, months: int = 12) -> list[dict]:
         """Everyday totals and event totals per calendar month (rolling 12 months). The last EVENT_DAYS_MONTHS months
         also list their days with events (`ev_days`: date, Axle kWh, Axle plus export, energy used, net, free-power
@@ -409,6 +418,10 @@ EVENT_DAYS_MONTHS = 3        # months (this one and the two before) whose days w
 
 WATERFALL_PERIODS = ("today", "yesterday", "week", "month", "days30")
 WATERFALL_WINDOW_DAYS = 31   # enough for the 'days30' period, whatever SHOW_DAYS (cost_days) is
+# Days older than that go in compact form to cost_history, cost_history_2 and cost_history_3 (newest days in the first):
+# each holds up to HISTORY_PER_SENSOR days, about 70 bytes a day, so it stays well under the 16 KB attribute limit.
+HISTORY_KEYS = ("cost_history", "cost_history_2", "cost_history_3")
+HISTORY_PER_SENSOR = 150
 
 
 def _step_value(period: dict, label: str) -> float:
@@ -452,6 +465,19 @@ def cost_entity_states(book: CostBook, today: date, months: list[dict] | None = 
         out["cost_waterfall"] = (-_step_value(periods["yesterday"], "PowerEngine"),
                                  {"periods": periods, "daily": daily_rows(wf_days),
                                   "names": {"tariff": N("tariff"), "event": N("event")}})
+        out.update(history_entities(daily_rows(book.older(today, scenario_params=scenario_params))))
+    return out
+
+
+def history_entities(rows: list[dict]) -> dict:
+    """The older days, newest first across cost_history, cost_history_2 and cost_history_3: key -> (state, attributes).
+    The state is the number of days it holds. Each changes only when a day completes, so the recorder keeps
+    one copy a day."""
+    out = {}
+    for n, key in enumerate(HISTORY_KEYS):
+        end = len(rows) - n * HISTORY_PER_SENSOR
+        chunk = rows[max(0, end - HISTORY_PER_SENSOR):max(0, end)]
+        out[key] = (len(chunk), history_pack(chunk))
     return out
 
 
