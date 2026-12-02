@@ -884,6 +884,43 @@ test("costsRange: each period picks the same days the app's periods do", () => {
   assert.deepEqual(h.costsRange({ key: "today" }, d.slice(0, 4)).rows, []);                // no unfinished day: nothing so far
 });
 
+// The older days as the app packs them by column (costs.history_pack): 11 and 12 Sep, then 14 Sep (13 Sep has no record).
+const packedHistory = () => ({ v: 1, from: "2026-09-11", to: "2026-09-14", days: 3, d: [0, 1, 3],
+  f: ["none", "solar", "tariff", "actual_adj", "carry", "events_metered", "axle_income", "self_use_adj", "bin", "bout"],
+  x: [[6, 7, 8], [4, 4, 4], [3, 3, 3], [1.25, 1.5, 1.75], [0, 0, 0], [0, 0, 0], [0, 0, 0], [2.5, 2.5, 2.5], [40, 41, 42], [38, 39, 40]] });
+
+test("costsHistoryRows: the packed older days become rows again, gaps and all", () => {
+  const rows = h.costsHistoryRows(packedHistory());
+  assert.deepEqual(rows.map((r) => r.date), ["2026-09-11", "2026-09-12", "2026-09-14"]);
+  assert.deepEqual(rows[2], { date: "2026-09-14", done: true, none: 8, solar: 4, tariff: 3, actual_adj: 1.75, carry: 0,
+    events_metered: 0, axle_income: 0, self_use_adj: 2.5, bin: 42, bout: 40 });
+  assert.deepEqual(h.costsHistoryRows(null), []);
+  assert.deepEqual(h.costsHistoryRows({ from: "2026-09-11" }), []);                 // not the packed shape: nothing, no error
+  const crossing = h.costsHistoryRows({ ...packedHistory(), from: "2026-09-29", d: [0, 1, 2] }).map((r) => r.date);
+  assert.deepEqual(crossing, ["2026-09-29", "2026-09-30", "2026-10-01"]);           // month ends are handled
+});
+
+test("costsDaily: the older days come before the waterfall's own, once each, whichever sensor holds them", () => {
+  const recent = sharedDaily();                                                     // 29 Sep to 3 Oct
+  const states = {
+    "sensor.pe_cost_waterfall": { attributes: { daily: recent } },
+    "sensor.pe_cost_history": { attributes: { ...packedHistory(), from: "2026-09-27", to: "2026-09-30", d: [0, 1, 2] } },
+    "sensor.pe_cost_history_2": { attributes: packedHistory() },
+  };
+  const dates = h.costsDaily(states).map((r) => r.date);
+  assert.deepEqual(dates, ["2026-09-11", "2026-09-12", "2026-09-14", "2026-09-27", "2026-09-28", "2026-09-29",
+    "2026-09-30", "2026-10-01", "2026-10-02", "2026-10-03"]);                      // 29 and 30 Sep once, from the waterfall
+  assert.equal(h.costsDaily(states).find((r) => r.date === "2026-09-29").none, 5);
+  assert.deepEqual(h.costsDaily({ "sensor.pe_cost_waterfall": { attributes: { daily: recent } } }), recent);
+  assert.deepEqual(h.costsDaily({}), []);
+  // the custom report reaches back as far as the history does, and the picker's earliest date follows
+  const all = h.costsDaily(states);
+  assert.equal(all[0].date, "2026-09-11");
+  const r = h.costsRange({ key: "custom", from: "2026-09-11", to: "2026-09-14" }, all);
+  assert.deepEqual(r.rows.map((x) => x.date), ["2026-09-11", "2026-09-12", "2026-09-14"]);
+  assert.equal(h.costsRange({ key: "week" }, all).rows.length, 7);                  // the usual periods are unchanged
+});
+
 test("costsSummary: the sentence for a period, paid or paid-to-you, and today's events", () => {
   const d = sharedDaily();
   d[3] = dayRow("2026-10-02", true, { none: 8, solar: 4, tariff: 3, actual_adj: 1, events_metered: 1, axle_income: 4 });

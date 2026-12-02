@@ -7,7 +7,7 @@
  * an HA event; the app validates, writes config.yaml (with a backup) and
  * reports the result.
  */
-const CARD_VERSION = "0.9.237";
+const CARD_VERSION = "0.9.238";
 const VERSION_SENSOR = "sensor.pe_diag_version";
 const MODE_SENSOR = "sensor.pe_state_operation_mode";
 const CATALOGUE_SENSOR = "sensor.pe_map_catalogue";
@@ -3726,6 +3726,32 @@ function costsDayLabel(date) {
   return Number.isNaN(d.getTime()) ? String(date) : d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
 }
 
+// The older days the app publishes by column (sensor.pe_cost_history, _2 and _3; see costs.history_pack), back to rows.
+const COSTS_HISTORY_SENSORS = ["sensor.pe_cost_history", "sensor.pe_cost_history_2", "sensor.pe_cost_history_3"];
+
+function costsHistoryRows(attrs) {
+  const a = attrs || {};
+  if (!a.from || !Array.isArray(a.d) || !Array.isArray(a.f) || !Array.isArray(a.x)) return [];
+  const [y, m, d] = String(a.from).split("-").map(Number);
+  return a.d.map((off, i) => {
+    const row = { date: new Date(Date.UTC(y, m - 1, d + off)).toISOString().slice(0, 10), done: true };
+    a.f.forEach((k, j) => { row[k] = (a.x[j] || [])[i] || 0; });
+    return row;
+  });
+}
+
+/** Every day the app has figures for, oldest first: the older days from the history sensors, then the waterfall
+ *  sensor's own (about the last month, today included). Pure. */
+function costsDaily(states, entity) {
+  const st = states || {};
+  const wf = st[entity || "sensor.pe_cost_waterfall"];
+  const recent = (wf && wf.attributes && wf.attributes.daily) || [];
+  const cut = recent.length ? recent[0].date : "9999-99-99";
+  const older = COSTS_HISTORY_SENSORS.flatMap((id) => costsHistoryRows(st[id] && st[id].attributes))
+    .filter((r) => r.date < cut).sort((p, q) => (p.date < q.date ? -1 : 1));
+  return older.concat(recent);
+}
+
 function costsRange(sel, daily) {
   // The days a period covers: {key, label, rows, from, to}. As the app's own periods: Yesterday, 7 days, 30 days and
   // This month count complete days only; Today is the unfinished day; two dates take every day between them.
@@ -3922,8 +3948,7 @@ class PowerEngineWaterfallCard extends (typeof HTMLElement !== "undefined" ? HTM
   }
 
   _daily() {
-    const st = this._hass && this._hass.states[this._config.entity];
-    return (st && st.attributes && st.attributes.daily) || [];
+    return costsDaily(this._hass && this._hass.states, this._config.entity);
   }
 
   _defaultRange() {
@@ -3951,7 +3976,7 @@ class PowerEngineWaterfallCard extends (typeof HTMLElement !== "undefined" ? HTM
     if (!this.shadowRoot || !this._hass || !this._config) return;
     const st = this._hass.states[this._config.entity];
     const periods = (st && st.attributes && st.attributes.periods) || {};
-    const daily = (st && st.attributes && st.attributes.daily) || [];
+    const daily = this._daily();
     if (this._config.shared) return this._renderShared(st, daily);
     const custom = this._period === "custom";
     if (custom && !this._range) this._range = this._defaultRange();
@@ -4136,7 +4161,7 @@ class PowerEngineCostsPeriodCard extends (typeof HTMLElement !== "undefined" ? H
 
   set hass(hass) {
     this._hass = hass;
-    const ids = [this._config.entity, "sensor.pe_cost_today", "sensor.pe_event_last"];
+    const ids = [this._config.entity, "sensor.pe_cost_today", "sensor.pe_event_last", ...COSTS_HISTORY_SENSORS];
     const sig = ids.map((id) => (hass.states[id] ? hass.states[id].last_updated : "")).join("|");
     if (sig !== this._sig) { this._sig = sig; this._render(); }
   }
@@ -4163,8 +4188,7 @@ class PowerEngineCostsPeriodCard extends (typeof HTMLElement !== "undefined" ? H
   }
 
   _daily() {
-    const st = this._hass && this._hass.states[this._config.entity];
-    return (st && st.attributes && st.attributes.daily) || [];
+    return costsDaily(this._hass && this._hass.states, this._config.entity);
   }
 
   _setDate(which, value) {
@@ -4221,8 +4245,7 @@ class PowerEngineCostsDaysCard extends (typeof HTMLElement !== "undefined" ? HTM
 
   set hass(hass) {
     this._hass = hass;
-    const st = hass.states[this._config.entity];
-    const sig = st ? st.last_updated : "";
+    const sig = [this._config.entity, ...COSTS_HISTORY_SENSORS].map((id) => (hass.states[id] ? hass.states[id].last_updated : "")).join("|");
     if (sig !== this._sig) { this._sig = sig; this._render(); }
   }
 
@@ -4233,7 +4256,7 @@ class PowerEngineCostsDaysCard extends (typeof HTMLElement !== "undefined" ? HTM
   _render() {
     if (!this.shadowRoot || !this._hass) return;
     const st = this._hass.states[this._config.entity];
-    const daily = (st && st.attributes && st.attributes.daily) || [];
+    const daily = costsDaily(this._hass.states, this._config.entity);
     const names = Object.assign({ tariff: "tariff", event: "Event" }, st && st.attributes && st.attributes.names);
     const range = costsRange(costsPeriodLoad(), daily);
     if (!range.rows.length) {
@@ -8781,7 +8804,7 @@ class PowerEngineEngineCompareCard extends PowerEngineV2Card {
   }
   setConfig(config) { super.setConfig(Object.assign({ entity: ENGINE_COMPARE_SENSOR }, config || {})); }
   getCardSize() { return 8; }
-  _ids() { return [(this._config && this._config.entity) || ENGINE_COMPARE_SENSOR, "sensor.pe_cost_waterfall"]; }
+  _ids() { return [(this._config && this._config.entity) || ENGINE_COMPARE_SENSOR, "sensor.pe_cost_waterfall", ...COSTS_HISTORY_SENSORS]; }
   connectedCallback() {
     if (!this._config || !this._config.shared) return;
     this._onPeriod = () => { if (this._lastStates) this._render(this._lastStates); };
@@ -8794,8 +8817,7 @@ class PowerEngineEngineCompareCard extends PowerEngineV2Card {
     let v = engineCompareView(s && s.attributes, s && s.state !== "unavailable" && s.state !== "unknown" ? s.state : undefined);
     let scopeNote = "";
     if (this._config && this._config.shared && v.kind === "ok") {
-      const wf = (states || {})["sensor.pe_cost_waterfall"];
-      const range = costsRange(costsPeriodLoad(), (wf && wf.attributes && wf.attributes.daily) || []);
+      const range = costsRange(costsPeriodLoad(), costsDaily(states));
       const scoped = compareScoped(v, range);
       v = scoped.view;
       scopeNote = scoped.note;
@@ -8914,7 +8936,7 @@ function eventsInRange(attrs, range) {
 class PowerEngineEventsCard extends PowerEngineV2Card {
   setConfig(config) { super.setConfig(Object.assign({ entity: EVENT_MONTHS_SENSOR }, config || {})); }
   getCardSize() { return 6; }
-  _ids() { return [(this._config && this._config.entity) || EVENT_MONTHS_SENSOR, "switch.pe_ui_right_align", "sensor.pe_cost_waterfall"]; }
+  _ids() { return [(this._config && this._config.entity) || EVENT_MONTHS_SENSOR, "switch.pe_ui_right_align", "sensor.pe_cost_waterfall", ...COSTS_HISTORY_SENSORS]; }
   connectedCallback() {
     if (!this._config || !this._config.shared) return;
     this._onPeriod = () => { if (this._lastStates) this._render(this._lastStates); };
@@ -8923,8 +8945,7 @@ class PowerEngineEventsCard extends PowerEngineV2Card {
   disconnectedCallback() { if (this._onPeriod) window.removeEventListener(COSTS_PERIOD_EVENT, this._onPeriod); }
   _periodLine(states, attrs, name) {
     if (!this._config || !this._config.shared) return "";
-    const wf = (states || {})["sensor.pe_cost_waterfall"];
-    const range = costsRange(costsPeriodLoad(), (wf && wf.attributes && wf.attributes.daily) || []);
+    const range = costsRange(costsPeriodLoad(), costsDaily(states));
     const t = eventsInRange(attrs, range);
     if (!t) return "";
     if (t.partial) return `<p class="muted small">Days with events are listed for the last three months only, so ${escHtml(range.label.toLowerCase())} is shown in the monthly table below.</p>`;
@@ -9518,7 +9539,7 @@ class PowerEngineFlowCard extends PowerEngineV2Card {
 });
 
 if (typeof module !== "undefined") {
-  module.exports = { HOUSE_GROUPS, TOPIC_GROUP, routerDraft, routerFromLegacy, withRouter, routerConfig, routerChannelConfig, routerProblem, routeCells, routesFromCells, notifyKinds, newChannelName, NOTIFY_KINDS, whatsappTargets, parseWhatsappTargets, withWhatsapp, catalogueAttrs, alexaSpeakerKinds, alexaTestPayload, ALEXA_TEST_EVENT, alexaDraft, parseHoursBefore, alexaSpeakerName, ALEXA_DEFAULT, v2HistoryProbe, v2Forecast, v2ForecastLastDay, v2HistoryReadout, V2_FLOWS, V2_HISTORY_HINT, runRows, REPLAN_EVENT, replanStatus, plannedImportP, hasUpdateService, roleNeed, setupRows, setupSummary, otherControllerValue, effectiveOtherController, guardRolesShown, otherControllerPrompt, testsPauseHint, OTHER_UNSET_PROMPT, GUARD_ROLES, v2Preview, previewLabel, previewBanner, V2_PREVIEW_LINE, historyDayPayload, shiftHistoryDay, demoNeedsReload, DEMO_WAIT, asBool, FEATURES, FEATURE_DEFAULTS, parseSignNote, readout, inUseFor, nowText, instantProblem, effectiveRole, suggestEntity, initialDraft, buildConfig, slugify, summariseAttribute, settingProblem, testSummary, dampingNote, configEntities, diagStates, diagFileName, scrubReport, reportFileName, reportIssueUrl, REPORT_TEMPLATE, diagHistoryIds, peRepos, refreshUpdates, versionLine, logRows, logWhen, escHtml, findRcEntities, controlEntities, chartPts, chartClose, chartWindow, chartTimeTicks, chartNiceTicks, chartAxisRange, chartSmoothPath, chartStepPath, chartReadout, chartModel, CHART_DEFS, flowNum, flowFmt, flowDuration, flowBatteryNote, flowFigures, flowModel, FLOW_ENTITIES, liveLine, TESTS, measuredText, simHistoryPlan, monthRange, topicPlan, roleNeed, matchesSearch, TOPICS, CARD_VERSION, waterfallRows, waterfallCustom, waterfallSteps, costsRange, costsSummary, costsTodayInfo, costsBars, peParts, costsDayLabel, shownValue, sectionOpen, sectionsLoad, SECTIONS_KEY, overnightReadout, waterfallScale, pct, waterfallShortLabel, compactGbp, fillNames, peRunning, setupRows, setupSummary, demoView, demoEventPayload, configPath, showDemoLink, DEMO_DAYS, NOTIFY_EVENTS, SCREEN, NAME_FALLBACK, SITE_KINDS, SITE_WARNING, SITE_RETEST, siteInfo, siteFirmwareOptions, siteVariant, siteFromSelection, siteChooseInverter, siteNeedsWarning, siteDetectedLine, siteOptionLabel, freeLoadDraft, buildFreeLoads, DEVICE_INPUTS, deviceDraft, deviceNewId, buildDevices, deviceReadout,
+  module.exports = { HOUSE_GROUPS, TOPIC_GROUP, routerDraft, routerFromLegacy, withRouter, routerConfig, routerChannelConfig, routerProblem, routeCells, routesFromCells, notifyKinds, newChannelName, NOTIFY_KINDS, whatsappTargets, parseWhatsappTargets, withWhatsapp, catalogueAttrs, alexaSpeakerKinds, alexaTestPayload, ALEXA_TEST_EVENT, alexaDraft, parseHoursBefore, alexaSpeakerName, ALEXA_DEFAULT, v2HistoryProbe, v2Forecast, v2ForecastLastDay, v2HistoryReadout, V2_FLOWS, V2_HISTORY_HINT, runRows, REPLAN_EVENT, replanStatus, plannedImportP, hasUpdateService, roleNeed, setupRows, setupSummary, otherControllerValue, effectiveOtherController, guardRolesShown, otherControllerPrompt, testsPauseHint, OTHER_UNSET_PROMPT, GUARD_ROLES, v2Preview, previewLabel, previewBanner, V2_PREVIEW_LINE, historyDayPayload, shiftHistoryDay, demoNeedsReload, DEMO_WAIT, asBool, FEATURES, FEATURE_DEFAULTS, parseSignNote, readout, inUseFor, nowText, instantProblem, effectiveRole, suggestEntity, initialDraft, buildConfig, slugify, summariseAttribute, settingProblem, testSummary, dampingNote, configEntities, diagStates, diagFileName, scrubReport, reportFileName, reportIssueUrl, REPORT_TEMPLATE, diagHistoryIds, peRepos, refreshUpdates, versionLine, logRows, logWhen, escHtml, findRcEntities, controlEntities, chartPts, chartClose, chartWindow, chartTimeTicks, chartNiceTicks, chartAxisRange, chartSmoothPath, chartStepPath, chartReadout, chartModel, CHART_DEFS, flowNum, flowFmt, flowDuration, flowBatteryNote, flowFigures, flowModel, FLOW_ENTITIES, liveLine, TESTS, measuredText, simHistoryPlan, monthRange, topicPlan, roleNeed, matchesSearch, TOPICS, CARD_VERSION, waterfallRows, waterfallCustom, waterfallSteps, costsRange, costsDaily, costsHistoryRows, costsSummary, costsTodayInfo, costsBars, peParts, costsDayLabel, shownValue, sectionOpen, sectionsLoad, SECTIONS_KEY, overnightReadout, waterfallScale, pct, waterfallShortLabel, compactGbp, fillNames, peRunning, setupRows, setupSummary, demoView, demoEventPayload, configPath, showDemoLink, DEMO_DAYS, NOTIFY_EVENTS, SCREEN, NAME_FALLBACK, SITE_KINDS, SITE_WARNING, SITE_RETEST, siteInfo, siteFirmwareOptions, siteVariant, siteFromSelection, siteChooseInverter, siteNeedsWarning, siteDetectedLine, siteOptionLabel, freeLoadDraft, buildFreeLoads, DEVICE_INPUTS, deviceDraft, deviceNewId, buildDevices, deviceReadout,
   wizardDeviceName, wizardInUse, wizardOthers, wizardUsedEntities, wizardPlantFromDevice, wizardPlantId, EXPORT_FORMAT, EXPORT_VERSION, EXPORT_STATE_MAX, wizardInfo, wizardFacts, wizardMatch, wizardCandidates, wizardRoles, wizardSuggest, wizardPlantGuess, wizardMissing, wizardWatts, wizardSignCheck, wizardBalance, scrubText, buildCandidateExport, candidateFileName, wizardEnergyDevices,
   SYSTEM_DRAFT_KEY, systemKinds, systemItems, systemMissingParts, opsSet, opsRemove, opsUndoRemove, opsTag, opsSummary, applyOps, featuresLeftOut, buildApplyConfig, equipmentOf, systemFingerprint, overlayEquipment, systemImpact, systemDraftLoad, systemDraftSave,
   OVERRIDE_MODES, OVERRIDE_PERIODS, OVERRIDE_MAX_SLOTS, inverterWords, overrideEndOptions, overridePayload, overrideView, overrideSummary,
