@@ -8232,6 +8232,21 @@ function v2ForecastLastDay(fc) {
   const two = (n) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
 }
+const PICK_SETTLE_MS = 700;      // how long the choosing must stop before the app is asked for a day
+const PICK_WAIT_MS = 20000;      // how long to wait for it before showing whatever is published
+/** The days still owed after the published day changed to `published`: the app answers in the order asked. Pure. */
+function pickAnswered(asked, published) {
+  const list = asked || [], i = list.indexOf(published);
+  return i < 0 ? list : list.slice(i + 1);
+}
+/** Is the chosen day `pending` ({day, sent, at}) still on its way? Yes until it has been asked for, is the day published and nothing
+ *  asked for earlier is still to come; no after PICK_WAIT_MS. Pure. */
+function pickWaiting(pending, asked, published, nowMs) {
+  if (!pending) return false;
+  if (!pending.sent) return true;
+  if (nowMs - pending.at >= PICK_WAIT_MS) return false;
+  return published !== pending.day || (asked || []).length > 0;
+}
 /** The day-picker call for the v2 history: the same rules as the plan history's (a date inside earliest to latest). */
 function v2HistoryDayPayload(value, earliest, latest) {
   return historyDayPayload(value, earliest, latest, V2_HISTORY_DAY_EVENT);
@@ -8498,7 +8513,7 @@ class PowerEngineV2HistoryCard extends PowerEngineV2Card {
   }
   disconnectedCallback() {
     if (this._timer) { clearInterval(this._timer); this._timer = null; }
-    clearTimeout(this._resizeTimer); clearTimeout(this._idleTimer);
+    clearTimeout(this._resizeTimer); clearTimeout(this._idleTimer); clearTimeout(this._waitTimer);
     if (this._resize) { this._resize.disconnect(); this._resize = null; }
   }
   /** Is the person's finger on the chart, or is it still scrolling? A redraw replaces the scroll box, which would cancel the gesture,
@@ -8528,31 +8543,70 @@ class PowerEngineV2HistoryCard extends PowerEngineV2Card {
   _latest(a) { return this._lastDay && a.latest && this._lastDay > a.latest ? this._lastDay : a.latest; }
   _admin() { return !!(this._hass && this._hass.user && this._hass.user.is_admin); }
   _draw() {
-    if (this.shadowRoot && this.shadowRoot.activeElement && this.shadowRoot.activeElement.tagName === "INPUT") return;   // don't close the date box
+    const focus = this.shadowRoot && this.shadowRoot.activeElement;
+    if (focus && focus.tagName === "INPUT" && focus.type === "date") {      // don't close the date box, unless the day asked for has arrived
+      const a = this._hass && this._attrs(this._hass.states || {});
+      if (!(this._pending && this._pending.sent && a && a.date === this._pending.day)) return;
+      focus.blur();
+    }
     if (this._busy()) { this._pendingDraw = true; this._armIdle(); return; }
     this._pendingDraw = false;
     super._draw();
   }
   _day(a) {
     if (this._local) return this._local;
-    if (this._pending && Date.now() - this._pending.at < 8000 && (a || {}).date !== this._pending.day) return this._pending.day;
-    this._pending = null;
-    return (a || {}).date;
+    return this._pending ? this._pending.day : (a || {}).date;
   }
-  async _pick(value) {
+  /** A day chosen with the arrows or the date box. The app is asked only once the choosing has stopped, so stepping back several days
+   *  (or a date box that reports every wheel turn or digit) asks for the last one only. */
+  _pick(value) {
     const a = this._attrs((this._hass || {}).states) || {};
     if (a.latest && this._lastDay && ISO_DAY.test(value || "") && value > a.latest && value <= this._lastDay) {   // a coming day: nothing to ask the app for
+      clearTimeout(this._sendTimer); this._pending = null;
       this._local = value; this._sig = null; this._draw();
       return;
     }
     this._local = null;
-    const payload = v2HistoryDayPayload(value, a.earliest, a.latest);
     const note = this.shadowRoot.querySelector(".pick-note");
-    if (!payload) { if (note) note.textContent = "That day isn't available."; return; }
-    this._pending = { day: value, at: Date.now() };
+    if (!v2HistoryDayPayload(value, a.earliest, a.latest)) { if (note) note.textContent = "That day isn't available."; return; }
+    this._pending = { day: value, sent: false, at: Date.now() };
     this._sig = null; this._draw();
-    try { await this._hass.callWS(payload); }
-    catch (err) { this._pending = null; this._sig = null; this._draw(); const n = this.shadowRoot.querySelector(".pick-note"); if (n) n.textContent = `Couldn't change the day (${err && err.message ? err.message : err}).`; }
+    clearTimeout(this._sendTimer);
+    this._sendTimer = setTimeout(() => this._send(), PICK_SETTLE_MS);
+  }
+  async _send() {
+    const pending = this._pending;
+    if (!pending) return;
+    const a = this._attrs((this._hass || {}).states) || {};
+    const asked = this._asked || (this._asked = []);
+    pending.sent = true; pending.at = Date.now();
+    if (a.date !== pending.day || asked.length) asked.push(pending.day);
+    clearTimeout(this._waitTimer);
+    this._waitTimer = setTimeout(() => { this._sig = null; this._draw(); }, PICK_WAIT_MS + 200);
+    this._sig = null; this._draw();
+    try { await this._hass.callWS(v2HistoryDayPayload(pending.day, a.earliest, a.latest)); }
+    catch (err) {
+      this._pending = null; this._asked = []; this._sig = null; this._draw();
+      const n = this.shadowRoot.querySelector(".pick-note"); if (n) n.textContent = `Couldn't change the day (${err && err.message ? err.message : err}).`;
+    }
+  }
+  /** True while the chosen day is still on its way: the chart stays as it is rather than showing days asked for before it. */
+  _waiting(published) {
+    if (published !== this._published) { this._asked = pickAnswered(this._asked, published); this._published = published; }
+    if (!this._pending) return false;
+    if (pickWaiting(this._pending, this._asked, published, Date.now())) return true;
+    this._pending = null; this._asked = [];
+    return false;
+  }
+  _showWaiting(a) {
+    const root = this.shadowRoot, input = root.querySelector(".picker input");
+    this._pickAttrs = a;
+    const day = this._pending.day, latest = this._latest(a);
+    if (root.activeElement !== input) input.value = day;
+    root.querySelector(".prev").disabled = !this._admin() || !shiftHistoryDay(day, -1, a.earliest, latest);
+    root.querySelector(".next").disabled = !this._admin() || !shiftHistoryDay(day, 1, a.earliest, latest);
+    root.querySelector(".pick-note").textContent = `Loading ${compareDayLabel(day)}…`;
+    const box = root.querySelector(".hbox"); if (box) box.style.opacity = "0.45";
   }
   _pickerHtml(a) {
     const admin = this._admin();
@@ -8569,13 +8623,16 @@ class PowerEngineV2HistoryCard extends PowerEngineV2Card {
     const input = root.querySelector(".picker input");
     if (!input) return;
     input.addEventListener("change", (ev) => this._pick(ev.target.value));
-    const day = this._day(a);
-    root.querySelector(".prev").addEventListener("click", () => { const n = shiftHistoryDay(day, -1, a.earliest, this._latest(a)); if (n) this._pick(n); });
-    root.querySelector(".next").addEventListener("click", () => { const n = shiftHistoryDay(day, 1, a.earliest, this._latest(a)); if (n) this._pick(n); });
+    this._pickAttrs = a;
+    // worked out at the press: the card is not rebuilt between quick presses
+    const step = (delta) => { const now = this._pickAttrs, n = shiftHistoryDay(this._day(now), delta, now.earliest, this._latest(now)); if (n) this._pick(n); };
+    root.querySelector(".prev").addEventListener("click", () => step(-1));
+    root.querySelector(".next").addEventListener("click", () => step(1));
   }
   _render(states) {
     const m = this._model(states);
     const attrs = m.attrs;
+    if (this._waiting((m.base || {}).date) && this.shadowRoot.querySelector(".picker input")) { this._showWaiting(m.base || {}); return; }
     const v = v2HistoryView(attrs, Date.now(), { forecast: m.fc, flows: m.flows, floor: m.floor });
     this._v = v;
     const css = `<style>${V2_CSS}
@@ -9684,7 +9741,7 @@ class PowerEngineFlowCard extends PowerEngineV2Card {
 });
 
 if (typeof module !== "undefined") {
-  module.exports = { HOUSE_GROUPS, TOPIC_GROUP, routerDraft, routerFromLegacy, withRouter, routerConfig, routerChannelConfig, routerProblem, routeCells, routesFromCells, notifyKinds, newChannelName, NOTIFY_KINDS, whatsappTargets, parseWhatsappTargets, withWhatsapp, catalogueAttrs, alexaSpeakerKinds, alexaTestPayload, ALEXA_TEST_EVENT, alexaDraft, parseHoursBefore, alexaSpeakerName, ALEXA_DEFAULT, v2HistoryProbe, chartLabels, spreadLabels, COMBINED_KEYS, v2Forecast, v2ForecastLastDay, v2HistoryReadout, V2_FLOWS, V2_HISTORY_HINT, runRows, REPLAN_EVENT, replanStatus, plannedImportP, hasUpdateService, roleNeed, setupRows, setupSummary, otherControllerValue, effectiveOtherController, guardRolesShown, otherControllerPrompt, testsPauseHint, OTHER_UNSET_PROMPT, GUARD_ROLES, v2Preview, previewLabel, previewBanner, V2_PREVIEW_LINE, historyDayPayload, shiftHistoryDay, demoNeedsReload, DEMO_WAIT, asBool, FEATURES, FEATURE_DEFAULTS, parseSignNote, readout, inUseFor, nowText, instantProblem, effectiveRole, suggestEntity, initialDraft, buildConfig, slugify, summariseAttribute, settingProblem, testSummary, dampingNote, configEntities, diagStates, diagFileName, scrubReport, reportFileName, reportIssueUrl, REPORT_TEMPLATE, diagHistoryIds, peRepos, refreshUpdates, versionLine, logRows, logWhen, escHtml, findRcEntities, controlEntities, chartPts, chartClose, chartWindow, chartTimeTicks, chartNiceTicks, chartAxisRange, chartSmoothPath, chartStepPath, chartReadout, chartModel, CHART_DEFS, flowNum, flowFmt, flowDuration, flowBatteryNote, flowFigures, flowModel, FLOW_ENTITIES, liveLine, TESTS, measuredText, simHistoryPlan, monthRange, topicPlan, roleNeed, matchesSearch, TOPICS, CARD_VERSION, waterfallRows, waterfallCustom, waterfallSteps, costsRange, costsDaily, costsHistoryRows, costsGrouping, costsGroups, costsGroupBars, costsEventDays, costsEventsOf, costsSummary, costsTodayInfo, costsBars, peParts, costsDayLabel, shownValue, sectionOpen, sectionsLoad, SECTIONS_KEY, overnightReadout, waterfallScale, pct, waterfallShortLabel, compactGbp, fillNames, peRunning, setupRows, setupSummary, demoView, demoEventPayload, configPath, showDemoLink, DEMO_DAYS, NOTIFY_EVENTS, SCREEN, NAME_FALLBACK, SITE_KINDS, SITE_WARNING, SITE_RETEST, siteInfo, siteFirmwareOptions, siteVariant, siteFromSelection, siteChooseInverter, siteNeedsWarning, siteDetectedLine, siteOptionLabel, freeLoadDraft, buildFreeLoads, DEVICE_INPUTS, deviceDraft, deviceNewId, buildDevices, deviceReadout,
+  module.exports = { HOUSE_GROUPS, TOPIC_GROUP, routerDraft, routerFromLegacy, withRouter, routerConfig, routerChannelConfig, routerProblem, routeCells, routesFromCells, notifyKinds, newChannelName, NOTIFY_KINDS, whatsappTargets, parseWhatsappTargets, withWhatsapp, catalogueAttrs, alexaSpeakerKinds, alexaTestPayload, ALEXA_TEST_EVENT, alexaDraft, parseHoursBefore, alexaSpeakerName, ALEXA_DEFAULT, v2HistoryProbe, chartLabels, spreadLabels, pickAnswered, pickWaiting, PICK_WAIT_MS, COMBINED_KEYS, v2Forecast, v2ForecastLastDay, v2HistoryReadout, V2_FLOWS, V2_HISTORY_HINT, runRows, REPLAN_EVENT, replanStatus, plannedImportP, hasUpdateService, roleNeed, setupRows, setupSummary, otherControllerValue, effectiveOtherController, guardRolesShown, otherControllerPrompt, testsPauseHint, OTHER_UNSET_PROMPT, GUARD_ROLES, v2Preview, previewLabel, previewBanner, V2_PREVIEW_LINE, historyDayPayload, shiftHistoryDay, demoNeedsReload, DEMO_WAIT, asBool, FEATURES, FEATURE_DEFAULTS, parseSignNote, readout, inUseFor, nowText, instantProblem, effectiveRole, suggestEntity, initialDraft, buildConfig, slugify, summariseAttribute, settingProblem, testSummary, dampingNote, configEntities, diagStates, diagFileName, scrubReport, reportFileName, reportIssueUrl, REPORT_TEMPLATE, diagHistoryIds, peRepos, refreshUpdates, versionLine, logRows, logWhen, escHtml, findRcEntities, controlEntities, chartPts, chartClose, chartWindow, chartTimeTicks, chartNiceTicks, chartAxisRange, chartSmoothPath, chartStepPath, chartReadout, chartModel, CHART_DEFS, flowNum, flowFmt, flowDuration, flowBatteryNote, flowFigures, flowModel, FLOW_ENTITIES, liveLine, TESTS, measuredText, simHistoryPlan, monthRange, topicPlan, roleNeed, matchesSearch, TOPICS, CARD_VERSION, waterfallRows, waterfallCustom, waterfallSteps, costsRange, costsDaily, costsHistoryRows, costsGrouping, costsGroups, costsGroupBars, costsEventDays, costsEventsOf, costsSummary, costsTodayInfo, costsBars, peParts, costsDayLabel, shownValue, sectionOpen, sectionsLoad, SECTIONS_KEY, overnightReadout, waterfallScale, pct, waterfallShortLabel, compactGbp, fillNames, peRunning, setupRows, setupSummary, demoView, demoEventPayload, configPath, showDemoLink, DEMO_DAYS, NOTIFY_EVENTS, SCREEN, NAME_FALLBACK, SITE_KINDS, SITE_WARNING, SITE_RETEST, siteInfo, siteFirmwareOptions, siteVariant, siteFromSelection, siteChooseInverter, siteNeedsWarning, siteDetectedLine, siteOptionLabel, freeLoadDraft, buildFreeLoads, DEVICE_INPUTS, deviceDraft, deviceNewId, buildDevices, deviceReadout,
   wizardDeviceName, wizardInUse, wizardOthers, wizardUsedEntities, wizardPlantFromDevice, wizardPlantId, EXPORT_FORMAT, EXPORT_VERSION, EXPORT_STATE_MAX, wizardInfo, wizardFacts, wizardMatch, wizardCandidates, wizardRoles, wizardSuggest, wizardPlantGuess, wizardMissing, wizardWatts, wizardSignCheck, wizardBalance, scrubText, buildCandidateExport, candidateFileName, wizardEnergyDevices,
   SYSTEM_DRAFT_KEY, systemKinds, systemItems, systemMissingParts, opsSet, opsRemove, opsUndoRemove, opsTag, opsSummary, applyOps, featuresLeftOut, buildApplyConfig, equipmentOf, systemFingerprint, overlayEquipment, systemImpact, systemDraftLoad, systemDraftSave,
   OVERRIDE_MODES, OVERRIDE_PERIODS, OVERRIDE_MAX_SLOTS, inverterWords, overrideEndOptions, overridePayload, overrideView, overrideSummary,

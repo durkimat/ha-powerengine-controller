@@ -331,3 +331,22 @@ test("chartLabels: a figure for each line shown, none for a hidden or missing on
   assert.deepStrictEqual(card.chartLabels(null, null, null, scale), []);
   card.COMBINED_KEYS.forEach((k) => assert.ok(card.CHART_KEYS[k], k));
 });
+
+// ---- choosing a day ---------------------------------------------------------------------------------------------
+test("choosing a day: waits until the chosen day arrives, past any asked for before it, and gives up in the end", () => {
+  const p = { day: "2026-11-27", sent: false, at: 0 };
+  assert.strictEqual(card.pickWaiting(p, [], "2026-11-27", 0), true);                       // not asked for yet
+  const sent = Object.assign({}, p, { sent: true });
+  assert.strictEqual(card.pickWaiting(sent, ["2026-11-27"], "2026-12-02", 100), true);
+  assert.deepStrictEqual(card.pickAnswered(["2026-11-27"], "2026-11-27"), []);
+  assert.strictEqual(card.pickWaiting(sent, [], "2026-11-27", 100), false);
+  // back to today after yesterday was already asked for: today is published, but yesterday is still to come
+  const back = { day: "2026-12-02", sent: true, at: 0 };
+  let asked = ["2026-12-01", "2026-12-02"];
+  assert.strictEqual(card.pickWaiting(back, asked, "2026-12-02", 100), true);
+  asked = card.pickAnswered(asked, "2026-12-01");
+  assert.deepStrictEqual(asked, ["2026-12-02"]);
+  assert.strictEqual(card.pickWaiting(back, card.pickAnswered(asked, "2026-12-02"), "2026-12-02", 200), false);
+  assert.strictEqual(card.pickWaiting(sent, ["2026-11-27"], "2026-12-02", card.PICK_WAIT_MS), false);
+  assert.strictEqual(card.pickWaiting(null, [], "x", 0), false);
+});
