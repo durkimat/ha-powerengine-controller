@@ -532,17 +532,15 @@ views:
             grid_options: {columns: full}
           - type: custom:powerengine-engine-card
             grid_options: {columns: full}
-          - type: custom:powerengine-v2-plan-card
-            grid_options: {columns: full}
-          - type: custom:powerengine-v2-health-card
-            grid_options: {columns: full}
-      - type: grid
-        column_span: 3
-        cards:
-          - type: heading
-            heading: History
+          # one chart: the day as it ran and what is expected next
           - type: custom:powerengine-v2-history-card
             entity: sensor.pe_v2_history
+            grid_options: {columns: full}
+          # what a stored kWh is worth (the expected timeline is part of the chart above)
+          - type: custom:powerengine-v2-plan-card
+            timeline: false
+            grid_options: {columns: full}
+          - type: custom:powerengine-v2-health-card
             grid_options: {columns: full}
   - title: Costs
     path: costs
