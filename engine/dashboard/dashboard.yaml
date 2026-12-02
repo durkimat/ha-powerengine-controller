@@ -204,6 +204,20 @@ views:
             tap_action:
               action: navigate
               navigation_path: health
+          # ...and what it says, here, so nothing needs opening to see what is wrong
+          - type: markdown
+            grid_options: {columns: full}
+            content: |-
+              {% for f in (state_attr('sensor.pe_diag_health', 'findings') or [])[:5] %}- **{{ f.title }}**{% if f.detail %}: {{ f.detail }}{% endif %}
+              {% endfor %}
+              {% set more = (state_attr('sensor.pe_diag_health', 'findings') or []) | length - 5 %}{% if more > 0 %}…and {{ more }} more on the Health tab.{% endif %}
+            visibility:
+              - condition: state
+                entity: sensor.pe_diag_health
+                state_not: ok
+              - condition: state
+                entity: sensor.pe_diag_health
+                state_not: Not set up yet
           # a new release on GitHub (checked every 5 minutes); tap for Configuration, where Update installs it
           - type: tile
             entity: sensor.pe_diag_update

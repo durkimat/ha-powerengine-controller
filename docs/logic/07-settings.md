@@ -26,7 +26,7 @@ A setting marked **fallback only** is read just by the reactive rule stack that 
 | `grid_event_stop_car` | on | Live (Active only) | While a grid event is in progress, set the car charger's mode (`ev_charge_mode`, a select) to Stopped, and put the mode it had back when the event ends (`pe_core/carstop.py`; kept in `car_stop.json` so a restart mid-event still restores it). It stops the battery's export being charged into the car (6 Oct 2026: a smart slot ran through an event and the event exported 0.12 kWh). A charger already Stopped is left alone; a mode you change during the event is not overwritten at the end; if something resets the mode it is stopped again, 2 minutes apart, for as long as the event runs. After the event the restore is confirmed: the mode must read right for 3 minutes; while it reads Stopped it is sent again (up to 5 more times, 2 minutes apart); not confirmed after that, or after 30 minutes, a health notification says so. A Stopped you set in those minutes is put back too. The event summary waits for the result |
 | `grid_event_heating_setback` | off | Live (Active only) | Turn the owner's heating set-back switch (`heating_setback`, a switch or input_boolean, e.g. `input_boolean.heating_off` in the family workspace) on `heating_pump_overrun_min` minutes before a grid event starts, and off when it ends (`pe_core/setback.py`; kept in `heating_setback.json` so a restart mid-event still switches it off). With the gas boiler off the pump still draws a few hundred watts, which a grid event would otherwise export at the event rate. A switch already on is left alone and not switched off; if you switch it off during the set-back that stands for that event |
 | `free_power_days` | on | Plan, Live | Plan and act on free-electricity sessions (charge to 100%) |
-| `smart_charge_optimisation` | on | smart-charge step | Ask the supplier for extra car slots by changing the ready-by time |
+| `smart_charge_optimisation` | on | smart-charge step | Ask the supplier for extra car slots by changing the ready-by time. Nothing is asked while the charger's mode reads Stopped (it does not count towards the day's limit or the back-off) |
 | `smart_skip_full_car` | off | smart-charge step | Do not ask for more slots when the car looks full (charger says complete, or the last slot drew nothing). Since 0.9.103 this is the only thing that uses those guesses; with it off, slots are asked for even when the car is full |
 | `slots_whole_house` | on | Plan, smart-charge | The supplier gives the whole house the smart-slot rate (if not: smart slots are planned at the standard rate, and extra slots are not requested) |
 | `use_check_meter` | on | Readings | Trust the check meter over the inverter's grid meter |
@@ -173,3 +173,15 @@ Changing any of these needs a code change and a release.
 | `FOLLOW_ALARM`, `FOLLOW_GRACE` | 3 min, 90 s | `ramcontrol.py` | Following check |
 | `MAX_HOURS` | 12 | `override.py` | Longest override |
 | `SETTLE`, `URGENT` | 10 min, 30 min | `schedule.py` | Timed-window settling |
+
+## Car charger watch (no setting)
+
+`pe_core/chargerwatch.py`, every cycle, in any mode. Each fault is sent once as a "Health problems" notification, and
+again only after it has cleared; while it lasts it is also a Health warning, listed on Monitoring. Nothing is changed.
+
+| Fault | After | Not judged |
+|---|---|---|
+| The charger's mode is not Eco+ (where it offers Eco+) | 10 min | during a grid event, or while the mode is put back after one |
+| A car is plugged in and the supplier's smart-control state ends `NOT_AVAILABLE` | 15 min | the same, and while the mode alert applies |
+| The plug status is unavailable | 15 min | when no plug-status input is set |
+| The last 3 smart-charge requests gained and lost nothing (newest within 24 h) | at once | a request that only moved slots about counts as heard |
