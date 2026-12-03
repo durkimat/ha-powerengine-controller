@@ -858,18 +858,62 @@ def test_the_older_days_are_split_newest_first_and_each_sensor_fits_the_attribut
     import json
     from datetime import date, timedelta
 
-    from pe_core.costbook import HISTORY_KEYS, HISTORY_PER_SENSOR, history_entities
-    start = date(2026, 1, 1)
-    rows = [_daily_row(start + timedelta(days=i), i * 0.37) for i in range(370)]    # more than a year of figures
-    out = history_entities(rows)
-    assert list(out) == list(HISTORY_KEYS)
-    assert [out[k][0] for k in HISTORY_KEYS] == [HISTORY_PER_SENSOR, HISTORY_PER_SENSOR, 70]
+    from pe_core.costbook import HISTORY_DAILY_DAYS, HISTORY_KEYS, HISTORY_PER_SENSOR, WEEK_KEYS, history_entities
+    today = date(2031, 12, 3)
+    newest = today - timedelta(days=32)
+    rows = [_daily_row(newest - timedelta(days=i), (i % 40) * 0.37) for i in range(1795, -1, -1)]   # five years
+    out = history_entities(rows, today)
+    assert list(out) == [*HISTORY_KEYS, *WEEK_KEYS]
+    days = sum(out[k][0] for k in HISTORY_KEYS)
+    assert HISTORY_DAILY_DAYS - 7 < days <= HISTORY_DAILY_DAYS and out["cost_history"][0] == HISTORY_PER_SENSOR
     assert out["cost_history"][1]["to"] == rows[-1]["date"]                       # the newest days come first
-    assert out["cost_history_2"][1]["to"] == rows[-1 - HISTORY_PER_SENSOR]["date"]
-    assert out["cost_history_3"][1]["from"] == rows[0]["date"]
-    for key in HISTORY_KEYS:
-        assert len(json.dumps(out[key][1], separators=(",", ":"))) < 12_000, key   # the limit is 16 KB
-    assert history_entities([])["cost_history"] == (0, {})
+    oldest_day = min(out[k][1]["from"] for k in HISTORY_KEYS if out[k][0])
+    assert date.fromisoformat(oldest_day).weekday() == 0                          # day by day starts on a Monday
+    weeks = out["cost_history_weeks"][1], out["cost_history_weeks_2"][1]
+    assert out["cost_history_weeks"][0] == 150 and out["cost_history_weeks_2"][0] > 30
+    assert weeks[0]["to"] < oldest_day and date.fromisoformat(weeks[0]["to"]).weekday() == 0
+    held = sum(sum(w["x"][w["f"].index("n")]) for w in weeks)
+    assert days + held == len(rows)                                               # nothing lost, nothing twice
+    total = sum(sum(out[k][1]["x"][0]) for k in (*HISTORY_KEYS, *WEEK_KEYS) if out[k][0])
+    assert abs(total - sum(r["none"] for r in rows)) < 1.0
+    for key in (*HISTORY_KEYS, *WEEK_KEYS):
+        assert len(json.dumps(out[key][1], separators=(",", ":"))) < 14_500, key  # the limit is 16 KB
+    assert history_entities([], today)["cost_history"] == (0, {})
+
+
+def test_a_week_row_adds_up_its_days():
+    from datetime import date
+
+    from pe_core.costbook import week_rows
+    rows = [_daily_row(date(2026, 9, 11), 1), _daily_row(date(2026, 9, 13), 2), _daily_row(date(2026, 9, 14), 3)]
+    a, b = week_rows(rows)
+    assert (a["date"], a["n"], b["date"], b["n"]) == ("2026-09-07", 2, "2026-09-14", 1)
+    assert a["none"] == 13.0 and a["bin"] == 81.0 and a["done"] is True
+
+
+def test_revaluing_reaches_back_400_days_unless_everything_is_asked_for(tmp_path):
+    import json
+    from datetime import date, timedelta
+
+    from pe_core.costbook import CostBook
+    book = CostBook(str(tmp_path), UTC)
+    for back in (0, 399, 401, 1000):
+        d = date(2030, 1, 1) - timedelta(days=back)
+        (tmp_path / f"{d.isoformat()}.json").write_text(json.dumps([]))
+    written = []
+    import pe_core.costbook as cb
+    real = cb._write_json
+    cb._write_json = lambda path, data: written.append(path) or real(path, data)
+    try:
+        args = dict(capacity=18, eff=0.95, floor_soc=12, max_kw=4.8, includes_ev=True)
+        book.revalue(**args)
+        near = [p for p in written if not p.endswith("state.json")]
+        written.clear()
+        book.revalue(full=True, **args)
+        every = [p for p in written if not p.endswith("state.json")]
+    finally:
+        cb._write_json = real
+    assert len(near) == 2 and len(every) == 4
 
 
 def test_cost_entity_states_publishes_days_before_the_waterfall_window_as_history(tmp_path):
@@ -890,6 +934,7 @@ def test_cost_entity_states_publishes_days_before_the_waterfall_window_as_histor
     book.summary = summary
     sp = {"capacity": 18, "eff": 0.95, "floor_soc": 12, "max_kw": 4.8, "includes_ev": True}
     states = cost_entity_states(book, today, [], sp)
+    assert states["cost_history_weeks"] == (0, {})                                 # nothing that old yet
     recent = states["cost_waterfall"][1]["daily"]
     assert recent[0]["date"] == (today - timedelta(days=WATERFALL_WINDOW_DAYS)).isoformat()   # as before
     n, packed = states["cost_history"]
@@ -898,3 +943,23 @@ def test_cost_entity_states_publishes_days_before_the_waterfall_window_as_histor
     assert states["cost_history_2"] == (0, {}) and states["cost_history_3"] == (0, {})
     assert KEEP_DAYS > WATERFALL_WINDOW_DAYS
     assert "cost_history" not in cost_entity_states(book, today, [])                          # no config: no scenarios
+
+
+def test_a_past_days_row_is_remembered_until_its_file_changes(tmp_path):
+    from datetime import date
+
+    from pe_core.costbook import CostBook
+    book = CostBook(str(tmp_path), UTC)
+    day, today = date(2026, 9, 1), date(2026, 12, 1)
+    (tmp_path / "2026-09-01.json").write_text("[1]")
+    calls = []
+    book.summary = lambda d, t, scenario_params=None: calls.append(d) or {
+        "date": d.isoformat(), "complete": True, "energy": {}, "scenarios": {"none": 1.0}}
+    sp = {"capacity": 18.0, "eff": 0.95}
+    first = book.day_row(day, today, sp)
+    assert book.day_row(day, today, {"capacity": 18.01, "eff": 0.95}) == first and len(calls) == 1   # same to 0.1
+    book.day_row(day, today, {"capacity": 17.0, "eff": 0.95})
+    assert len(calls) == 2
+    (tmp_path / "2026-09-01.json").write_text("[1, 2]")                              # re-valued or backfilled
+    book.day_row(day, today, {"capacity": 17.0, "eff": 0.95})
+    assert len(calls) == 3

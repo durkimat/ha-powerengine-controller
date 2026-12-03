@@ -74,7 +74,7 @@ def test_the_plan_shown_is_the_one_that_ran_else_the_start_of_day_plan():
     assert chosen_plan(None, None) == (None, None)
 
 
-def test_ran_plan_keeps_latest_version_of_each_half_hour_and_is_pruned_after_400_days(tmp_path):
+def test_ran_plan_keeps_latest_version_of_each_half_hour_and_is_pruned_after_five_years(tmp_path):
     from pe_core.costbook import CostBook
     book = CostBook(str(tmp_path))
     day = date(2026, 9, 26)
@@ -85,9 +85,9 @@ def test_ran_plan_keeps_latest_version_of_each_half_hour_and_is_pruned_after_400
     ran = book.ran_plan(day)
     assert [(s["start"][11:16], s["soc"]) for s in ran["slots"]] == [("00:00", 40), ("00:30", 55)]
     assert ran["windows"] == [{**w, "end": "e2"}]
-    book.prune(day + timedelta(days=399))
+    book.prune(day + timedelta(days=1826))
     assert book.ran_plan(day) is not None
-    book.prune(day + timedelta(days=401))
+    book.prune(day + timedelta(days=1828))
     assert book.ran_plan(day) is None
 
 
@@ -128,7 +128,7 @@ def test_date_picker_shows_the_picked_day_and_yesterday_until_then(monkeypatch, 
 
 def test_date_picker_ignores_bad_future_and_too_old_days(monkeypatch, tmp_path):
     app, pe = _picker_app(monkeypatch, tmp_path)
-    for bad in ("2026-10-04", "2025-01-01", "not a date", None):
+    for bad in ("2026-10-04", "2021-01-01", "not a date", None):
         app._on_history_day("pe_history_day", {"date": bad}, {})
     app._on_history_day("pe_history_day", None, {})
     app._on_history_day("other_event", {"date": "2026-09-01"}, {})

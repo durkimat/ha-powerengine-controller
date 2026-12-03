@@ -84,6 +84,7 @@ from pe_core.config import (
 )
 from pe_core.control import KINDS, Write, readback_mismatches, release, writes_needed
 from pe_core.costbook import KEEP_DAYS, MIN_MEASURE_DAYS, CostBook, cost_entity_states
+from pe_core.costbook import REVALUE_DAYS as SIM_DAYS
 from pe_core.costs import METHOD_VERSION, waterfall
 from pe_core.dashboard import energy_flow_card, sync_dashboard
 from pe_core.decide import cheap_limit, decide, pre_axle_reserve
@@ -372,7 +373,7 @@ class Engine:
                 self._sync_window()
             self._measure(revalue=False)
             if self.costbook.needs_revalue and self.cfg is not None:
-                n = self.costbook.revalue(**self._cost_params())
+                n = self.costbook.revalue(full=True, **self._cost_params())
                 self.log(f"Costs: re-valued {n} half-hours with method {METHOD_VERSION}")
             self._refresh_months()
         except Exception as err:
@@ -4277,7 +4278,7 @@ class Engine:
             if region and self._sim_store.catalogue.get("region") != region:     # tariff codes are per region
                 self._sim_store.catalogue.update({"region": region, "products": [], "fetched": None})
             cb = self.costbook
-            self._sim_job = sim_run(self._sim_store, cb.recorded_days(),
+            self._sim_job = sim_run(self._sim_store, cb.recorded_days()[-SIM_DAYS:],     # a year and a bit, as before
                                     lambda d: cb.day_records(datetime.fromisoformat(d).date()),
                                     self._params(), self.tz or timezone.utc, datetime.now(timezone.utc),
                                     float(self.cfg.safety.get("ev_charger_kw", 7.4)),

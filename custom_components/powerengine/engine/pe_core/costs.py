@@ -376,7 +376,7 @@ def daily_rows(days_summaries: list[dict]) -> list[dict]:
 HISTORY_FIELDS = (*DAILY_FIELDS, "self_use_adj", "bin", "bout")
 
 
-def history_pack(rows: list[dict]) -> dict:
+def history_pack(rows: list[dict], fields: tuple = HISTORY_FIELDS) -> dict:
     """Older days' `daily_rows` packed by column, so many more fit under Home Assistant's 16 KB attribute limit (one
     row per day takes about 200 bytes; a day here takes about 70). Oldest first, every day complete. `d` is each
     day's offset in days from `from`; `x` holds one list per field, in the order of `f`. The card unpacks it
@@ -385,8 +385,8 @@ def history_pack(rows: list[dict]) -> dict:
         return {}
     first = date.fromisoformat(rows[0]["date"])
     return {"v": 1, "from": rows[0]["date"], "to": rows[-1]["date"], "days": len(rows),
-            "d": [(date.fromisoformat(r["date"]) - first).days for r in rows], "f": list(HISTORY_FIELDS),
-            "x": [[r.get(k, 0.0) for r in rows] for k in HISTORY_FIELDS]}
+            "d": [(date.fromisoformat(r["date"]) - first).days for r in rows], "f": list(fields),
+            "x": [[r.get(k, 0.0) for r in rows] for k in fields]}
 
 
 def _steps_for(chosen: list[dict]) -> list[dict]:
