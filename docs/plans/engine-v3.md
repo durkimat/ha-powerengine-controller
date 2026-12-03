@@ -47,6 +47,15 @@ Cost records since 11 Sep; engine history since 6 Oct; forecast snapshots for 24
 7 Nov backup) and from 19 Nov. The app keeps snapshots 14 days: it should keep them as long as the other records (about
 1 MB a day). 8 to 18 Nov are lost.
 
+### Days not to be trusted
+
+| Days | Why |
+|---|---|
+| 19 to 23 Nov 2026 | After the inverter upgrade, before the controls were corrected (0.9.232 to 0.9.234): writes unconfirmed, control stopped for part of 19 and 20 Nov, charging slowed by a wrongly learned cold limit |
+
+They are left out of scoring and of anything learned (limits, rates, odds), not only of the headline figures. A record of
+untrusted periods belongs in the app, so that learning honours it and the owner can add to it.
+
 ## 6. Screens
 
 * **Front page:** energy flow (solar, grid, home, car, battery), one sentence, how much it matters, the next 24 hours as
