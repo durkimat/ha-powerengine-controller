@@ -20,7 +20,7 @@ from homeassistant.components.binary_sensor import BinarySensorEntity
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
 from homeassistant.components.switch import SwitchEntity
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import EntityCategory
+from homeassistant.const import MATCH_ALL, EntityCategory
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceInfo
@@ -32,6 +32,9 @@ from .const import DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
 NOTHING = (None, "", "unknown", "None", "none")
+# Sensors whose attributes Home Assistant's history database keeps. Every other sensor's are for the screen only: plans,
+# charts and reports, which PowerEngine keeps in its own files, were about 20 MB a day of the database.
+RECORDED_ATTRIBUTES = frozenset({"state_decision"})
 NUMERIC_DEVICE_CLASSES = {c for c in SensorDeviceClass if c not in (
     SensorDeviceClass.ENUM, SensorDeviceClass.TIMESTAMP, SensorDeviceClass.DATE)}
 
@@ -65,7 +68,8 @@ class NativeEntities:
     def define(self, component: str, key: str, name: str, options: dict) -> bool:
         """Make the entity, or change how it is described. False: this integration has no such kind of entity (the
         engine then writes a plain state)."""
-        cls = {"sensor": PowerEngineSensor, "binary_sensor": PowerEngineBinarySensor,
+        sensor = PowerEngineRecordedSensor if key in RECORDED_ATTRIBUTES else PowerEngineSensor
+        cls = {"sensor": sensor, "binary_sensor": PowerEngineBinarySensor,
                "switch": PowerEngineSwitch}.get(component)
         if cls is None:
             raise ValueError(f"no native {component} entities")
@@ -167,7 +171,11 @@ class PowerEngineEntity(Entity):
 
 
 class PowerEngineSensor(PowerEngineEntity, SensorEntity):
+    """The state is recorded (and any statistics); the attributes are live only (Home Assistant still records the unit,
+    device class, state class and name)."""
+
     component = "sensor"
+    _unrecorded_attributes = frozenset({MATCH_ALL})
 
     def _describe(self, options: dict) -> None:
         self._attr_native_unit_of_measurement = options.get("unit_of_measurement")
@@ -209,6 +217,12 @@ class PowerEngineSensor(PowerEngineEntity, SensorEntity):
                 self._warn_once("number", f"{value!r} is not a number")
                 return None
         return value
+
+
+class PowerEngineRecordedSensor(PowerEngineSensor):
+    """A sensor whose attributes are recorded too (RECORDED_ATTRIBUTES)."""
+
+    _unrecorded_attributes = frozenset()
 
 
 class PowerEngineBinarySensor(PowerEngineEntity, BinarySensorEntity):
