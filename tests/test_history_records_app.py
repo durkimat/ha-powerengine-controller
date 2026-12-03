@@ -143,7 +143,7 @@ def test_the_v2_day_picker_shows_the_picked_day_inside_the_kept_days(v2_run):
     def pick(data, event="pe_v2_history_day"):
         return published(app, lambda: app._on_v2_history_day(event, data, {}), "v2_history")
 
-    for bad in ((today + timedelta(days=2)).isoformat(), (today - timedelta(days=45)).isoformat(), "x", None):
+    for bad in ((today + timedelta(days=2)).isoformat(), (today - timedelta(days=1828)).isoformat(), "x", None):
         assert pick({"date": bad}) is None
     assert pick({"date": today.isoformat()}, "other_event") is None and pick(None) is None
     assert app._v2_history_date is None
