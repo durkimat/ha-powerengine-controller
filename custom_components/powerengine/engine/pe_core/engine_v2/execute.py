@@ -39,13 +39,18 @@ from .types import (
     Observation,
     ValueResult,
 )
-from .value import LEVEL_TOL_PCT, MAX_PIECES, decide
+from .value import LEVEL_TOL_PCT, MAX_PIECES, decide, mode_costs
 
 FLIP_FLOP_S = 600
 LEVEL_EPS = LEVEL_TOL_PCT     # points: a mode that runs "until" a level is done within this of it. The filtered level
                               # only approaches a reading (99.999...% at 100%), so a bare `level < target` never ends it
 
 DEADLINE_GRACE_MIN = 10            # how long a run may pass its expected end before a re-plan
+
+# Experiment (docs/plans/engine-v3.md): "does it matter?". With a budget above zero, the plan's wish to change mode is
+# followed only once staying put has cost this many pence, added up while the wish lasts. 0 is off (engine v2 as it is).
+SWITCH_BUDGET_P = 0.0
+BUDGET_STEP_MAX_S = 120            # a gap longer than this between steps counts as this much
 
 
 @dataclass
@@ -110,6 +115,8 @@ class Executor:
         self.lines: Lines | None = Lines(**{k: v for k, v in lines.items() if k in known}) if lines else None
         self.flip_flop_now = False                                   # the last step was an A to B to A change
         self._tz = None
+        self.regret_p = 0.0                                          # what staying put has cost since the wish began
+        self._regret_at: float | None = None
         self._ended = False                                          # this step's run reached its level
         self.last_decision: v1d.Decision | None = None
 
@@ -181,6 +188,8 @@ class Executor:
             return _Pick(SELF_USE, "no_lines", "The live comparison could not be made: the battery stays on self-use",
                          forced=True)
         mode, target = self._follow(now, lim, vr, ln, level, facts)
+        if SWITCH_BUDGET_P > 0:
+            mode, target = self._worth_it(now, lim, vr, ln, level, facts, mode, target)
         pick = self._pick_for(mode, lim, ln, target)
         seg = next((g for g in vr.forecast.segments if g.start <= now < g.end), None)
         if seg is not None and not seg.free and price_unplanned(seg, ln.import_p):
@@ -239,6 +248,32 @@ class Executor:
                         import_p=ln.import_p, export_p=ln.export_p)
             self.dec = {"key": key, **(nd or {**d, **idle}), "seg": seg_ts, "used": d["used"] + 1, "reached": False}
         return self._fallback(lim, self.dec["rest"]), None
+
+    def _worth_it(self, now: datetime, lim: Limits, vr: ValueResult, ln: Lines, level: float, facts: BatteryFacts,
+                  mode: str, target: float | None) -> tuple[str, float | None]:
+        """The plan wants `mode`: stay in the mode running until that has cost `SWITCH_BUDGET_P`. Never holds on to a
+        mode the rules don't allow, a charge or sale that has got where it was going, or one a forced pick began."""
+        ts, cur = now.timestamp(), self.mode
+        last, self._regret_at = self._regret_at, None
+        keepable = cur in (SELF_USE, HOLD, CHARGE, EXPORT) and cur in lim.allowed and mode != cur and not self._ended
+        if keepable and cur in (CHARGE, EXPORT):
+            goal = self.target_soc
+            if cur == CHARGE:
+                keepable = level < (lim.ceiling_soc if goal is None else min(goal, lim.ceiling_soc)) - LEVEL_EPS
+            else:
+                keepable = level > (lim.floor_soc if goal is None else max(goal, lim.floor_soc)) + LEVEL_EPS
+        costs = mode_costs(vr, now, level, lim, facts, self.s, ln.import_p, ln.export_p) if keepable else None
+        if costs is None or cur not in costs[0] or mode not in costs[0] or costs[1] <= 0:
+            self.regret_p = 0.0
+            return mode, target
+        rate = (costs[0][cur] - costs[0][mode]) / costs[1]              # pence an hour; below zero: staying is better
+        step = 0.0 if last is None else min(ts - last, BUDGET_STEP_MAX_S)
+        self.regret_p = max(0.0, self.regret_p + rate * step / 3600)
+        self._regret_at = ts
+        if self.regret_p >= SWITCH_BUDGET_P:
+            self.regret_p, self._regret_at = 0.0, None
+            return mode, target
+        return cur, self.target_soc if cur in (CHARGE, EXPORT) else None
 
     @staticmethod
     def _fallback(lim: Limits, want: str | None = None) -> str:

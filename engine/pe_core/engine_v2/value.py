@@ -1287,6 +1287,32 @@ def decide(vr: ValueResult, t: datetime, soc: float, lim: Limits, facts: Battery
             "until": until, "end": r["e1"] / cap * 100}
 
 
+def mode_costs(vr: ValueResult, t: datetime, soc: float, lim: Limits, facts: BatteryFacts, settings: V2Settings,
+               import_p: float | None = None, export_p: float | None = None) -> tuple[dict, float] | None:
+    """What each allowed mode costs from now to the end of the segment holding `t`, with everything after it (pence,
+    over the forecast's scenarios): ({mode: cost}, hours left). The difference between two modes, per hour, is what is
+    lost by being in one rather than the other. None when it can't say."""
+    segs = vr.forecast.segments
+    if not vr.lam or len(vr.vk) != len(segs) or not segs or t >= segs[-1].end or t < segs[0].start:
+        return None
+    k = _segment_index(vr, t)
+    if k + 1 < len(segs) and (segs[k].end - t).total_seconds() < SLIVER_S:
+        k, t = k + 1, segs[k + 1].start
+    sg = segs[k]
+    if t > sg.start:
+        frac = (sg.end - t).total_seconds() / (sg.end - sg.start).total_seconds()
+        sg = replace(sg, start=t, solar_kwh=_scaled(sg.solar_kwh, frac), load_kwh=_scaled(sg.load_kwh, frac))
+    if import_p is not None:
+        sg = replace(sg, import_p=import_p, export_p=export_p, slot_prob=None, slot_import_p=None)
+    S = _make(sg, facts, settings, lim)
+    cap = facts.capacity_kwh
+    e = min(cap, max(0.0, soc / 100 * cap))
+    out: dict = {}
+    for g, mode, _f in _candidates(S, e, S.scen, _outcome_price(S), vr.vk[k]):
+        out[mode] = min(g, out.get(mode, math.inf))
+    return out, S.dt
+
+
 def _forced_of(sg: Segment, lim: Limits) -> str | None:
     return lim.forced or (EVENT if sg.event else FREE if sg.free and not lim.allowed else sg.manual)
 
