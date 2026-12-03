@@ -7,7 +7,7 @@
  * an HA event; the app validates, writes config.yaml (with a backup) and
  * reports the result.
  */
-const CARD_VERSION = "0.9.243";
+const CARD_VERSION = "0.9.244";
 const VERSION_SENSOR = "sensor.pe_diag_version";
 const MODE_SENSOR = "sensor.pe_state_operation_mode";
 const CATALOGUE_SENSOR = "sensor.pe_map_catalogue";
@@ -3694,8 +3694,8 @@ function waterfallSteps(chosen, names) {
   }
   const verb = r6 < -0.005 ? "You were paid" : "You paid";
   steps.push({ label: r2(sums.axle_income) > 0 ? `${verb} (after ${nm.event} payments)` : verb, kind: "total", value: r6 });
-  return { days: chosen.length, from: chosen.length ? chosen[0].date : null,
-           to: chosen.length ? chosen[chosen.length - 1].date : null, steps };
+  return { days: costsDayCount(chosen), from: chosen.length ? chosen[0].date : null,
+           to: chosen.length ? costsLastDate(chosen[chosen.length - 1]) : null, steps };
 }
 
 
@@ -3726,9 +3726,28 @@ function costsDayLabel(date) {
   return Number.isNaN(d.getTime()) ? String(date) : d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
 }
 
-// The older days the app publishes by column (sensor.pe_cost_history, _2 and _3; see costs.history_pack), back to rows.
+// The older days the app publishes by column (COSTS_HISTORY_SENSORS; see costs.history_pack), back to rows.
 const COSTS_EVENTS_SENSOR = "sensor.pe_event_months";   // EVENT_MONTHS_SENSOR, needed before that is declared
-const COSTS_HISTORY_SENSORS = ["sensor.pe_cost_history", "sensor.pe_cost_history_2", "sensor.pe_cost_history_3"];
+const COSTS_HISTORY_SENSORS = ["sensor.pe_cost_history", "sensor.pe_cost_history_2", "sensor.pe_cost_history_3",
+  "sensor.pe_cost_history_weeks", "sensor.pe_cost_history_weeks_2"];   // the last two: one row a week (`n` days)
+
+// A row is a day, or (older history) a week: dated its Monday, holding `n` days.
+function costsLastDate(r) {
+  if (!r.n) return r.date;
+  const d = new Date(`${r.date}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 6);
+  return d.toISOString().slice(0, 10);
+}
+function costsRowDates(r) {
+  if (!r.n) return [r.date];
+  return Array.from({ length: 7 }, (_, i) => {
+    const d = new Date(`${r.date}T12:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + i);
+    return d.toISOString().slice(0, 10);
+  });
+}
+function costsDayCount(rows) { return (rows || []).reduce((a, r) => a + (r.n || 1), 0); }
+function costsRowLabel(r) { return r.n ? `Week of ${costsDayLabel(r.date)}` : costsDayLabel(r.date); }
 
 function costsHistoryRows(attrs) {
   const a = attrs || {};
@@ -3769,10 +3788,10 @@ function costsRange(sel, daily) {
   } else if (key === "custom") {
     const from = (sel && sel.from) || (all.length ? all[Math.max(0, all.length - 7)].date : "");
     const to = (sel && sel.to) || (all.length ? all[all.length - 1].date : "");
-    rows = all.filter((d) => d.date >= from && d.date <= to);
+    rows = all.filter((d) => costsLastDate(d) >= from && d.date <= to);          // a week counts if any of it is in
   } else rows = done.slice(-7);
   const from = rows.length ? rows[0].date : null;
-  const to = rows.length ? rows[rows.length - 1].date : null;
+  const to = rows.length ? costsLastDate(rows[rows.length - 1]) : null;
   let label = COSTS_PERIOD_LABELS[key];
   if (key === "custom") label = from ? (from === to ? costsDayLabel(from) : `${costsDayLabel(from)} to ${costsDayLabel(to)}`) : "Those dates";
   return { key: key === "custom" || COSTS_PERIOD_LABELS[key] ? key : "week", label: label || COSTS_PERIOD_LABELS.week, rows, from, to };
@@ -3888,7 +3907,7 @@ function costsGroups(rows, mode) {
   }
   for (const g of out) {
     const first = g.rows[0].date;
-    const last = g.rows[g.rows.length - 1].date;
+    const last = costsLastDate(g.rows[g.rows.length - 1]);
     if (mode === "month") {
       g.label = fmt(first, { month: "long", year: "numeric" });
       g.short = fmt(first, { month: "short" });
@@ -3897,7 +3916,7 @@ function costsGroups(rows, mode) {
         : `${fmt(first, { day: "numeric", month: "short" })} to ${fmt(last, { day: "numeric", month: "short" })}`;
       g.short = fmt(first, { day: "numeric", month: "short" });
     } else {
-      g.label = costsDayLabel(first);
+      g.label = costsRowLabel(g.rows[0]);
       g.short = fmt(first, rows.length > 10 ? { day: "numeric" } : { weekday: "short", day: "numeric" });
     }
   }
@@ -3922,7 +3941,7 @@ function costsEventDays(attrs) {
 /** What a set of days exported in grid events: {n, kwh}, or null when some of them are older than the list. Pure. */
 function costsEventsOf(rows, events) {
   if (!events || !events.since || !rows.length || rows[0].date.slice(0, 7) < events.since) return null;
-  const kwh = rows.map((r) => events.byDate[r.date]).filter((v) => v);
+  const kwh = rows.flatMap((r) => costsRowDates(r).map((d) => events.byDate[d])).filter((v) => v);
   return { n: kwh.length, kwh: kwh.reduce((a, v) => a + v, 0) };
 }
 
@@ -4142,7 +4161,7 @@ class PowerEngineWaterfallCard extends (typeof HTMLElement !== "undefined" ? HTM
         <div class="selinfo">${this._sel != null && rows[this._sel] ? `<b>${escHtml(rows[this._sel].label)}:</b> ${this._gbp(shownValue(rows[this._sel]))}` : "Tap a column for its name and exact value."}</div>
         <div class="plot" style="grid-template-columns: repeat(${n}, 1fr)"><div class="zero" style="bottom:${zeroPct}%"></div>${cols}</div>
         <div class="labels" style="grid-template-columns: repeat(${n}, 1fr)">${labels}</div>
-        <p class="caption">${escHtml(range.from === range.to ? range.from : `${range.from}–${range.to}`)}, ${range.rows.length} day${range.rows.length === 1 ? "" : "s"}${today}. Green steps saved money; orange ones cost money.</p>
+        <p class="caption">${escHtml(range.from === range.to ? range.from : `${range.from}–${range.to}`)}, ${costsDayCount(range.rows)} day${costsDayCount(range.rows) === 1 ? "" : "s"}${today}. Green steps saved money; orange ones cost money.</p>
       </ha-card>`;
     this._wire();
   }
@@ -4335,7 +4354,7 @@ class PowerEngineCostsDaysCard extends (typeof HTMLElement !== "undefined" ? HTM
       this.shadowRoot.innerHTML = `<style>:host{display:block}.none{color:var(--secondary-text-color)}</style><p class="none">${escHtml(range.key === "today" ? "Nothing recorded yet today." : "No days to show for this period yet.")}</p>`;
       return;
     }
-    const n = range.rows.length;
+    const n = costsDayCount(range.rows);
     const mode = costsGrouping(n, this._by);
     const groups = costsGroups(range.rows, mode);
     const m = groups.length;
@@ -4384,12 +4403,12 @@ class PowerEngineCostsDaysCard extends (typeof HTMLElement !== "undefined" ? HTM
       return `<td class="num">${e.n ? `${e.kwh.toFixed(1)}${rows.length > 1 ? ` <small>(${e.n})</small>` : ""}` : ""}</td>`;
     };
     const dataRow = (cls, head, rows, attrs) => `<tr class="${cls}"${attrs || ""}><th scope="row">${head}</th>${rowCells(stepsOf(rows))}${eventCell(rows)}${split ? splitCells(rows) : ""}</tr>`;
-    const dayRow = (r, cls) => dataRow(cls, `${escHtml(costsDayLabel(r.date))}${r.done ? "" : " (so far)"}`, [r]);
+    const dayRow = (r, cls) => dataRow(cls, `${escHtml(costsRowLabel(r))}${r.done ? "" : " (so far)"}`, [r]);
     const body = groups.slice().reverse().map((g) => {
       if (mode === "day") return dayRow(g.rows[0], "");
       const open = this._open.has(g.key);
       const soFar = g.rows.some((r) => !r.done) ? " (so far)" : "";
-      const head = `<span class="tw">${open ? "▾" : "▸"}</span>${escHtml(g.label)}${soFar} <small>${g.rows.length} day${g.rows.length === 1 ? "" : "s"}</small>`;
+      const head = `<span class="tw">${open ? "▾" : "▸"}</span>${escHtml(g.label)}${soFar} <small>${costsDayCount(g.rows)} day${costsDayCount(g.rows) === 1 ? "" : "s"}</small>`;
       return dataRow("grp", head, g.rows, ` data-group="${g.key}" tabindex="0" aria-expanded="${open}"`)
         + (open ? g.rows.slice().reverse().map((r) => dayRow(r, "sub")).join("") : "");
     }).join("");
@@ -9741,7 +9760,7 @@ class PowerEngineFlowCard extends PowerEngineV2Card {
 });
 
 if (typeof module !== "undefined") {
-  module.exports = { HOUSE_GROUPS, TOPIC_GROUP, routerDraft, routerFromLegacy, withRouter, routerConfig, routerChannelConfig, routerProblem, routeCells, routesFromCells, notifyKinds, newChannelName, NOTIFY_KINDS, whatsappTargets, parseWhatsappTargets, withWhatsapp, catalogueAttrs, alexaSpeakerKinds, alexaTestPayload, ALEXA_TEST_EVENT, alexaDraft, parseHoursBefore, alexaSpeakerName, ALEXA_DEFAULT, v2HistoryProbe, chartLabels, spreadLabels, pickAnswered, pickWaiting, PICK_WAIT_MS, COMBINED_KEYS, v2Forecast, v2ForecastLastDay, v2HistoryReadout, V2_FLOWS, V2_HISTORY_HINT, runRows, REPLAN_EVENT, replanStatus, plannedImportP, hasUpdateService, roleNeed, setupRows, setupSummary, otherControllerValue, effectiveOtherController, guardRolesShown, otherControllerPrompt, testsPauseHint, OTHER_UNSET_PROMPT, GUARD_ROLES, v2Preview, previewLabel, previewBanner, V2_PREVIEW_LINE, historyDayPayload, shiftHistoryDay, demoNeedsReload, DEMO_WAIT, asBool, FEATURES, FEATURE_DEFAULTS, parseSignNote, readout, inUseFor, nowText, instantProblem, effectiveRole, suggestEntity, initialDraft, buildConfig, slugify, summariseAttribute, settingProblem, testSummary, dampingNote, configEntities, diagStates, diagFileName, scrubReport, reportFileName, reportIssueUrl, REPORT_TEMPLATE, diagHistoryIds, peRepos, refreshUpdates, versionLine, logRows, logWhen, escHtml, findRcEntities, controlEntities, chartPts, chartClose, chartWindow, chartTimeTicks, chartNiceTicks, chartAxisRange, chartSmoothPath, chartStepPath, chartReadout, chartModel, CHART_DEFS, flowNum, flowFmt, flowDuration, flowBatteryNote, flowFigures, flowModel, FLOW_ENTITIES, liveLine, TESTS, measuredText, simHistoryPlan, monthRange, topicPlan, roleNeed, matchesSearch, TOPICS, CARD_VERSION, waterfallRows, waterfallCustom, waterfallSteps, costsRange, costsDaily, costsHistoryRows, costsGrouping, costsGroups, costsGroupBars, costsEventDays, costsEventsOf, costsSummary, costsTodayInfo, costsBars, peParts, costsDayLabel, shownValue, sectionOpen, sectionsLoad, SECTIONS_KEY, overnightReadout, waterfallScale, pct, waterfallShortLabel, compactGbp, fillNames, peRunning, setupRows, setupSummary, demoView, demoEventPayload, configPath, showDemoLink, DEMO_DAYS, NOTIFY_EVENTS, SCREEN, NAME_FALLBACK, SITE_KINDS, SITE_WARNING, SITE_RETEST, siteInfo, siteFirmwareOptions, siteVariant, siteFromSelection, siteChooseInverter, siteNeedsWarning, siteDetectedLine, siteOptionLabel, freeLoadDraft, buildFreeLoads, DEVICE_INPUTS, deviceDraft, deviceNewId, buildDevices, deviceReadout,
+  module.exports = { HOUSE_GROUPS, TOPIC_GROUP, routerDraft, routerFromLegacy, withRouter, routerConfig, routerChannelConfig, routerProblem, routeCells, routesFromCells, notifyKinds, newChannelName, NOTIFY_KINDS, whatsappTargets, parseWhatsappTargets, withWhatsapp, catalogueAttrs, alexaSpeakerKinds, alexaTestPayload, ALEXA_TEST_EVENT, alexaDraft, parseHoursBefore, alexaSpeakerName, ALEXA_DEFAULT, v2HistoryProbe, chartLabels, spreadLabels, pickAnswered, pickWaiting, PICK_WAIT_MS, COMBINED_KEYS, v2Forecast, v2ForecastLastDay, v2HistoryReadout, V2_FLOWS, V2_HISTORY_HINT, runRows, REPLAN_EVENT, replanStatus, plannedImportP, hasUpdateService, roleNeed, setupRows, setupSummary, otherControllerValue, effectiveOtherController, guardRolesShown, otherControllerPrompt, testsPauseHint, OTHER_UNSET_PROMPT, GUARD_ROLES, v2Preview, previewLabel, previewBanner, V2_PREVIEW_LINE, historyDayPayload, shiftHistoryDay, demoNeedsReload, DEMO_WAIT, asBool, FEATURES, FEATURE_DEFAULTS, parseSignNote, readout, inUseFor, nowText, instantProblem, effectiveRole, suggestEntity, initialDraft, buildConfig, slugify, summariseAttribute, settingProblem, testSummary, dampingNote, configEntities, diagStates, diagFileName, scrubReport, reportFileName, reportIssueUrl, REPORT_TEMPLATE, diagHistoryIds, peRepos, refreshUpdates, versionLine, logRows, logWhen, escHtml, findRcEntities, controlEntities, chartPts, chartClose, chartWindow, chartTimeTicks, chartNiceTicks, chartAxisRange, chartSmoothPath, chartStepPath, chartReadout, chartModel, CHART_DEFS, flowNum, flowFmt, flowDuration, flowBatteryNote, flowFigures, flowModel, FLOW_ENTITIES, liveLine, TESTS, measuredText, simHistoryPlan, monthRange, topicPlan, roleNeed, matchesSearch, TOPICS, CARD_VERSION, waterfallRows, waterfallCustom, waterfallSteps, costsRange, costsDaily, costsHistoryRows, costsDayCount, costsRowLabel, costsLastDate, costsGrouping, costsGroups, costsGroupBars, costsEventDays, costsEventsOf, costsSummary, costsTodayInfo, costsBars, peParts, costsDayLabel, shownValue, sectionOpen, sectionsLoad, SECTIONS_KEY, overnightReadout, waterfallScale, pct, waterfallShortLabel, compactGbp, fillNames, peRunning, setupRows, setupSummary, demoView, demoEventPayload, configPath, showDemoLink, DEMO_DAYS, NOTIFY_EVENTS, SCREEN, NAME_FALLBACK, SITE_KINDS, SITE_WARNING, SITE_RETEST, siteInfo, siteFirmwareOptions, siteVariant, siteFromSelection, siteChooseInverter, siteNeedsWarning, siteDetectedLine, siteOptionLabel, freeLoadDraft, buildFreeLoads, DEVICE_INPUTS, deviceDraft, deviceNewId, buildDevices, deviceReadout,
   wizardDeviceName, wizardInUse, wizardOthers, wizardUsedEntities, wizardPlantFromDevice, wizardPlantId, EXPORT_FORMAT, EXPORT_VERSION, EXPORT_STATE_MAX, wizardInfo, wizardFacts, wizardMatch, wizardCandidates, wizardRoles, wizardSuggest, wizardPlantGuess, wizardMissing, wizardWatts, wizardSignCheck, wizardBalance, scrubText, buildCandidateExport, candidateFileName, wizardEnergyDevices,
   SYSTEM_DRAFT_KEY, systemKinds, systemItems, systemMissingParts, opsSet, opsRemove, opsUndoRemove, opsTag, opsSummary, applyOps, featuresLeftOut, buildApplyConfig, equipmentOf, systemFingerprint, overlayEquipment, systemImpact, systemDraftLoad, systemDraftSave,
   OVERRIDE_MODES, OVERRIDE_PERIODS, OVERRIDE_MAX_SLOTS, inverterWords, overrideEndOptions, overridePayload, overrideView, overrideSummary,

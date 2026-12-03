@@ -983,6 +983,26 @@ test("costsEventsOf: exported kWh for the listed days, and unknown for days befo
   assert.equal(h.costsEventsOf(runOfDays("2026-10-01", 3), h.costsEventDays(null)), null);
 });
 
+test("older history comes a week to a row: it counts as its days, and a range that touches a week takes it", () => {
+  const week = { ...dayRow("2026-09-07", true, { none: 14 }), n: 7 };
+  const partial = { ...dayRow("2026-09-14", true, { none: 4 }), n: 2 };
+  const days = [week, partial, dayRow("2026-09-21", true, { none: 2 })];
+  assert.equal(h.costsDayCount(days), 10);
+  assert.equal(h.costsLastDate(week), "2026-09-13");
+  assert.match(h.costsRowLabel(week), /^Week of Mon 7 Sep/);
+  const r = h.costsRange({ key: "custom", from: "2026-09-10", to: "2026-09-15" }, days);
+  assert.deepEqual(r.rows.map((x) => x.date), ["2026-09-07", "2026-09-14"]);
+  assert.equal(r.to, "2026-09-20");
+  assert.equal(h.waterfallSteps(r.rows, {}).days, 9);
+  assert.equal(h.costsGroups(days, "month")[0].rows.length, 3);
+  const ev = { since: "2026-09", byDate: { "2026-09-09": 2, "2026-09-13": 3, "2026-09-21": 1, "2026-09-30": 9 } };
+  assert.deepEqual(h.costsEventsOf(days, ev), { n: 3, kwh: 6 });
+  const packed = { from: "2026-09-07", d: [0, 7], f: ["none", "n"], x: [[14, 4], [7, 2]] };
+  const all = h.costsDaily({ "sensor.pe_cost_history_weeks": { attributes: packed },
+    "sensor.pe_cost_waterfall": { attributes: { daily: [dayRow("2026-09-21", true)] } } });
+  assert.deepEqual(all.map((x) => [x.date, x.n || 1]), [["2026-09-07", 7], ["2026-09-14", 2], ["2026-09-21", 1]]);
+});
+
 test("catalogueAttrs joins a catalogue split across numbered sensors, and waits for a missing part", () => {
   const st = (attrs, state = "1") => ({ state, attributes: attrs });
   const one = { "sensor.pe_map_catalogue": st({ roles: [{ key: "a" }] }) };

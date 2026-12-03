@@ -12,14 +12,25 @@ import json
 import os
 from datetime import date, datetime, timedelta
 
-from .costs import METHOD_VERSION, SimDefault, daily_rows, day_summary, history_pack, process, steps, waterfall
+from .costs import (
+    HISTORY_FIELDS,
+    METHOD_VERSION,
+    SimDefault,
+    daily_rows,
+    day_summary,
+    history_pack,
+    process,
+    steps,
+    waterfall,
+)
 from .energy import FLOW_VERSION, HalfHour
 from .ledger import Ledger
 from .names import N
 from .readings import Readings
 from .tariff import cheap_tods, chosen_window, rates_at, reclassify
 
-KEEP_DAYS = 400
+KEEP_DAYS = 1827             # five years of half-hour records (400 days until 0.9.244)
+REVALUE_DAYS = 400           # how far back a change of battery figures re-values; older days keep their values
 HISTORY_KEEP_DAYS = 60     # hourly plan snapshots (Plan history tab); the plan that ran is kept KEEP_DAYS
 WINDOW_DAYS = 14
 SHOW_DAYS = 14
@@ -56,6 +67,7 @@ class CostBook:
         # records valued by an older method are re-valued on start-up
         self.export_fallback: float | None = None      # your current export rate, for half-hours without one
         self.needs_revalue = bool(st) and st.get("method") != METHOD_VERSION
+        self._rows: dict[str, tuple] = {}             # older days' report rows, so years aren't recalculated each time
 
     # --- files ------------------------------------------------------------------------
     def _day_path(self, day: date | str) -> str:
@@ -181,9 +193,10 @@ class CostBook:
                 out.append(d)
         return out
 
-    def revalue(self, *, capacity: float, eff: float, floor_soc: float, max_kw: float, includes_ev: bool,
-                axle_value: float = 1.0, grid_event_plus_export: bool = True) -> int:
-        """Re-value every stored half-hour in time order with a fresh ledger and simulation.
+    def revalue(self, *, full: bool = False, capacity: float, eff: float, floor_soc: float, max_kw: float,
+                includes_ev: bool, axle_value: float = 1.0, grid_event_plus_export: bool = True) -> int:
+        """Re-value the stored half-hours of the last REVALUE_DAYS (every one with `full`, for a change of method) in
+        time order with a fresh ledger and simulation.
 
         Needed after a backfill (older half-hours arrived after newer ones) or a change of method. Smart slots are
         re-decided with the current overnight window. Returns the number of half-hours valued.
@@ -192,6 +205,9 @@ class CostBook:
         self.ledger, self.sim, self.last_event = Ledger(), SimDefault(), None
         n = 0
         names = sorted(x for x in os.listdir(self.folder) if x[:4].isdigit() and x.endswith(".json"))
+        if names and not full:
+            since = (date.fromisoformat(names[-1][:10]) - timedelta(days=REVALUE_DAYS)).isoformat()
+            names = [x for x in names if x[:10] >= since]
         for name in names:
             path = os.path.join(self.folder, name)
             records = sorted(_read_json(path, []), key=lambda x: x["start"])
@@ -362,13 +378,33 @@ class CostBook:
                 out.append(s)
         return out
 
+    def day_row(self, day: date, today: date, scenario_params: dict | None) -> dict | None:
+        """A past day's report row (`daily_rows`), remembered until its file or the battery figures it is worked out
+        with change in a way that shows: five years of days are too many to recalculate every half-hour."""
+        try:
+            st = os.stat(self._day_path(day))
+            mark = (st.st_mtime_ns, st.st_size,
+                    tuple(sorted((k, round(v, 1) if isinstance(v, float) else v)
+                                 for k, v in (scenario_params or {}).items())))
+        except OSError:
+            mark = None                                   # no file: nothing to remember
+        key = day.isoformat()
+        if mark is not None and key in self._rows and self._rows[key][0] == mark:
+            return self._rows[key][1]
+        s = self.summary(day, today, scenario_params=scenario_params)
+        rows = daily_rows([s]) if s else []
+        row = rows[0] if rows else None
+        if mark is not None:
+            self._rows[key] = (mark, row)
+        return row
+
     def older(self, today: date, *, scenario_params: dict | None = None) -> list[dict]:
-        """Summaries of the days before the waterfall's window, back as far as KEEP_DAYS, oldest first."""
+        """The report rows of the days before the waterfall's window, back as far as KEEP_DAYS, oldest first."""
         out = []
         for i in range(KEEP_DAYS, WATERFALL_WINDOW_DAYS, -1):
-            s = self.summary(today - timedelta(days=i), today, scenario_params=scenario_params)
-            if s:
-                out.append(s)
+            row = self.day_row(today - timedelta(days=i), today, scenario_params)
+            if row:
+                out.append(row)
         return out
 
     def months(self, today: date, months: int = 12) -> list[dict]:
@@ -422,6 +458,11 @@ WATERFALL_WINDOW_DAYS = 31   # enough for the 'days30' period, whatever SHOW_DAY
 # each holds up to HISTORY_PER_SENSOR days, about 70 bytes a day, so it stays well under the 16 KB attribute limit.
 HISTORY_KEYS = ("cost_history", "cost_history_2", "cost_history_3")
 HISTORY_PER_SENSOR = 150
+# Day by day goes back this far (the three sensors); before that the report has one row a week, in cost_history_weeks
+# and cost_history_weeks_2 (150 weeks each, nearly six years).
+HISTORY_DAILY_DAYS = len(HISTORY_KEYS) * HISTORY_PER_SENSOR
+WEEK_KEYS = ("cost_history_weeks", "cost_history_weeks_2")
+WEEKS_PER_SENSOR = 150
 
 
 def _step_value(period: dict, label: str) -> float:
@@ -465,20 +506,50 @@ def cost_entity_states(book: CostBook, today: date, months: list[dict] | None = 
         out["cost_waterfall"] = (-_step_value(periods["yesterday"], "PowerEngine"),
                                  {"periods": periods, "daily": daily_rows(wf_days),
                                   "names": {"tariff": N("tariff"), "event": N("event")}})
-        out.update(history_entities(daily_rows(book.older(today, scenario_params=scenario_params))))
+        out.update(history_entities(book.older(today, scenario_params=scenario_params), today))
     return out
 
 
-def history_entities(rows: list[dict]) -> dict:
-    """The older days, newest first across cost_history, cost_history_2 and cost_history_3: key -> (state, attributes).
-    The state is the number of days it holds. Each changes only when a day completes, so the recorder keeps
-    one copy a day."""
+def week_rows(rows: list[dict]) -> list[dict]:
+    """Day rows (oldest first) added up into one row a week, Monday to Sunday: dated its Monday, with `n` the days
+    it holds. Every figure in a day row adds up."""
+    out: list[dict] = []
+    for r in rows:
+        d = date.fromisoformat(r["date"])
+        monday = (d - timedelta(days=d.weekday())).isoformat()
+        if not out or out[-1]["date"] != monday:
+            out.append({"date": monday, "done": True, "n": 0, **dict.fromkeys(HISTORY_FIELDS, 0.0)})
+        w = out[-1]
+        w["n"] += 1
+        for k in HISTORY_FIELDS:
+            w[k] = round(w[k] + (r.get(k) or 0.0), 4 if k not in ("bin", "bout") else 2)
+    for w in out:
+        for k in HISTORY_FIELDS:
+            w[k] = round(w[k], 2)
+    return out
+
+
+def _chunks(rows: list[dict], keys: tuple, per: int, fields: tuple) -> dict:
+    """`rows` (oldest first) split newest first across `keys`: key -> (how many it holds, the packed rows)."""
     out = {}
-    for n, key in enumerate(HISTORY_KEYS):
-        end = len(rows) - n * HISTORY_PER_SENSOR
-        chunk = rows[max(0, end - HISTORY_PER_SENSOR):max(0, end)]
-        out[key] = (len(chunk), history_pack(chunk))
+    for n, key in enumerate(keys):
+        end = len(rows) - n * per
+        chunk = rows[max(0, end - per):max(0, end)]
+        out[key] = (len(chunk), history_pack(chunk, fields))
     return out
+
+
+def history_entities(rows: list[dict], today: date) -> dict:
+    """The older days (before the waterfall's window), key -> (state, attributes): day by day back HISTORY_DAILY_DAYS
+    in cost_history, _2 and _3, and week by week before that in cost_history_weeks and _2; newest first in each. The
+    state is the number of rows. They change only when a day completes, so the recorder keeps one copy a day."""
+    start = today - timedelta(days=WATERFALL_WINDOW_DAYS + HISTORY_DAILY_DAYS)
+    start += timedelta(days=(7 - start.weekday()) % 7)                    # from a Monday, so no week is split
+    since = start.isoformat()
+    daily = [r for r in rows if r["date"] >= since]
+    weeks = week_rows([r for r in rows if r["date"] < since])
+    return {**_chunks(daily, HISTORY_KEYS, HISTORY_PER_SENSOR, HISTORY_FIELDS),
+            **_chunks(weeks, WEEK_KEYS, WEEKS_PER_SENSOR, (*HISTORY_FIELDS, "n"))}
 
 
 def battery_parameters(halves: list[dict], eff: float, configured_kwh: float, enough_days: bool) -> dict:

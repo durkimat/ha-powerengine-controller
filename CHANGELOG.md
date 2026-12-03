@@ -2,6 +2,20 @@
 
 Every release lists **Behaviour changes** (anything that changes what PowerEngine does to your system) first.
 
+## 0.9.244 (beta)
+
+### Behaviour changes
+
+- **Cost records are now kept for 5 years** (they were kept for 400 days). Nothing had been removed yet.
+- **The cost report goes back day by day for about 15 months, and week by week before that.** A weekly row is shown as "Week of …", counts as its 7 days, and is included in a custom date range if any part of the week falls inside it.
+
+### Other
+
+- Two new sensors hold the older weeks: `sensor.pe_cost_history_weeks` and `_2`.
+- About 20 KB a day, so 5 years is about 125 MB. Each past day's figures are now remembered rather than recalculated every half-hour.
+- If your battery figures change, only the last 400 days are re-valued; older days keep their values. The tariff Simulator still uses the latest 400 days.
+- No Home Assistant restart is needed.
+
 ## 0.9.243 (beta)
 
 ### Behaviour changes
