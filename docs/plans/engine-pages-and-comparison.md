@@ -154,7 +154,7 @@ prints one line per day.
 
 ## 3. Engine v2 history (work package A)
 
-`<costs dir>/v2history/YYYY-MM-DD.json`, kept 30 days (same retention as plan history):
+`<costs dir>/v2history/YYYY-MM-DD.json`, kept 5 years (30 days until 0.9.243):
 - `expected`: v2's expected level path for the day, saved from the first timeline after local midnight (the "start of day" view),
   and the first of each hour (`hours: {"HH:00": [[iso, soc], ...]}`, the day's half-hours only).
 - `ran`: per half-hour `{start, mode (the mode kind most of the half-hour), level_end, import_p, export_p, value_p (value of a

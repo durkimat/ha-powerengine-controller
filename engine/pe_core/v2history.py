@@ -1,6 +1,6 @@
 """Engine v2 history: the day as engine v2 ran it (docs/plans/engine-pages-and-comparison.md section 3).
 
-    <costs dir>/v2history/YYYY-MM-DD.json   (kept 30 days)
+    <costs dir>/v2history/YYYY-MM-DD.json   (kept 5 years; about 45 KB a day)
     {"version": 1, "day": "2026-10-07", "tz": "Europe/London",
      "expected": {"made_at": iso, "day": [[iso, level], ...],            # the first timeline after local midnight,
                   "hours": {"HH:00": [[iso, level], ...]}},              # and the first one seen in each hour
@@ -25,7 +25,7 @@ import os
 from datetime import date, datetime, timedelta, timezone
 
 VERSION = 1
-KEEP_DAYS = 30
+KEEP_DAYS = 1827             # five years, about 80 MB (30 days until 0.9.243)
 CHANGES_CAP = 200
 CHANGES_SHOWN = 60
 REASON_MAX = 90
@@ -399,15 +399,19 @@ def _size(attrs: dict) -> int:
 def summary(folder: str, tz=None, today: date | None = None) -> dict:
     """For the diagnostics export: days kept, and per day the half-hours, mode changes and bytes."""
     h = V2History(folder, tz)
-    rows = []
-    for d in h.days():
-        data = _read_json(h._path(d), {})
+    days, total, rows = h.days(), 0, []
+    sizes = {}
+    for d in days:
         try:
-            size = os.path.getsize(h._path(d))
+            sizes[d] = os.path.getsize(h._path(d))
         except OSError:
-            size = 0
+            sizes[d] = 0
+        total += sizes[d]
+    for d in days[-7:]:                      # only these are opened: years of files would hold up the engine
+        data = _read_json(h._path(d), {})
+        size = sizes[d]
         ran = data.get("ran", [])
         rows.append({"day": d, "half_hours": len(ran), "changes": len(data.get("changes", [])),
                      "sent": sum(1 for x in ran if x.get("sent")), "preview": sum(1 for x in ran if x.get("preview")),
                      "has_expected": bool((data.get("expected") or {}).get("day")), "bytes": size})
-    return {"days_kept": len(rows), "bytes": sum(r["bytes"] for r in rows), "days": rows[-7:]}
+    return {"days_kept": len(days), "bytes": total, "days": rows}

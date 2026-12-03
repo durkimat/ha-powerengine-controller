@@ -180,14 +180,26 @@ def test_the_sensor_attributes_stay_under_15kb_on_the_busiest_day(tmp_path):
 
 def test_retention_and_summary(tmp_path):
     h = V2History(str(tmp_path), LON)
-    for d in ("2026-08-01", "2026-09-20", "2026-10-06"):
+    for d in ("2021-08-01", "2021-10-20", "2026-10-06"):             # the first is more than five years old
         (tmp_path / f"{d}.json").write_text(json.dumps({"version": 1, "ran": [{"sent": True}], "changes": [1],
                                                         "expected": {"day": [[1, 2]]}}))
-    assert h.prune(date(2026, 10, 7)) == 1 and h.days() == ["2026-09-20", "2026-10-06"]
+    assert v2history.KEEP_DAYS == 1827                               # five years
+    assert h.prune(date(2026, 10, 7)) == 1 and h.days() == ["2021-10-20", "2026-10-06"]
     s = v2history.summary(str(tmp_path), LON)
     assert s["days_kept"] == 2 and s["days"][-1] == {"day": "2026-10-06", "half_hours": 1, "changes": 1, "sent": 1,
                                                      "preview": 0, "has_expected": True,
                                                      "bytes": s["days"][-1]["bytes"]}
+
+
+def test_the_summary_counts_every_day_but_opens_only_the_last_seven(tmp_path, monkeypatch):
+    for i in range(1, 31):
+        (tmp_path / f"2026-09-{i:02d}.json").write_text(json.dumps({"version": 1, "ran": [], "changes": []}))
+    opened = []
+    real = v2history._read_json
+    monkeypatch.setattr(v2history, "_read_json", lambda path, default: opened.append(path) or real(path, default))
+    s = v2history.summary(str(tmp_path), LON)
+    assert s["days_kept"] == 30 and [r["day"] for r in s["days"]] == [f"2026-09-{i}" for i in range(24, 31)]
+    assert len(opened) == 7 and s["bytes"] == sum(p.stat().st_size for p in tmp_path.glob("*.json"))
 
 
 def test_a_broken_file_starts_a_fresh_day(tmp_path):
