@@ -2,6 +2,18 @@
 
 Every release lists **Behaviour changes** (anything that changes what PowerEngine does to your system) first.
 
+## 0.9.243 (beta)
+
+### Behaviour changes
+
+- **The engine's day-by-day history is now kept for 5 years.** It was kept for 30 days, so the date picker on the Engine v2 chart went back only a month and the oldest day was removed each night. Days already removed do not come back by themselves.
+- The chart's 5-minute grid and car detail comes from Home Assistant's own history, so it goes back only as far as that keeps data. The rest of a day is shown for as long as PowerEngine keeps it.
+
+### Other
+
+- About 45 KB a day, so 5 years is about 80 MB beside PowerEngine's other records. The diagnostics export counts every day but opens only the last seven.
+- No Home Assistant restart is needed.
+
 ## 0.9.242 (beta)
 
 ### Behaviour changes
