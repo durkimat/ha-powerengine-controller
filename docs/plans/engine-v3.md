@@ -32,6 +32,22 @@ threshold at the start of each spell). True Hold was about 2% of the time, mostl
 Hard limits are never learned. Machine learning only where it measurably beats the simple method. No learning of the
 decisions themselves by trial and error. A Predbat-style timer and rules design is not a reference.
 
+### Experiment 1: the switch budget as built (3 Dec 2026): not accepted
+
+23 stored days (24 Oct to 6 Nov, 24 Nov to 2 Dec), against engine v2.
+
+| Budget | Adjusted cost, change | Mode changes | Flip-flops |
+|---|---|---|---|
+| v2 (none) | 0 (£38.39 profit) | 708 | 65 |
+| 0.5p | £0.53 worse | 653 | 47 |
+| 1p | £0.46 worse | 645 | 42 |
+| 2p | £1.30 worse | 636 | 39 |
+| 5p | £2.40 worse | 593 | 28 |
+
+Flip-flops fall by a quarter to over half, but changes by only 8 to 16%, and every budget costs money. Not yet known:
+why. Suspects: most changes bypass the budget (runs reaching their level, rules, the car); the plan's deliberate early
+charge looks like a negative cost of staying, so it is never taken; the total resets whenever the wish flickers.
+
 ## 4. How a change is judged
 
 On the same stored days, against engine v2 with the same settings:
