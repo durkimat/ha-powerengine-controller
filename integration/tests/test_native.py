@@ -58,6 +58,20 @@ async def test_the_pause_switch_holds_what_it_is_given_and_the_engine_hears_it(h
     assert hass.states.get("switch.pe_ctl_pause").state == "off"
 
 
+async def test_sensor_attributes_are_kept_out_of_the_history_database_except_the_decision(hass, engine_client):  # noqa: F811, E501
+    ask, client = engine_client, engine_client.client
+    for key in ("plan", "state_decision"):
+        await ask(client.native_entities.define, "sensor", key, key, {})
+    await hass.async_block_till_done()
+    for key in ("plan", "state_decision"):
+        await ask(client.set_state, f"sensor.pe_{key}", state="x", attributes={"slots": [1, 2]})
+    await hass.async_block_till_done()
+    plan, decision = (hass.states.get(f"sensor.pe_{k}") for k in ("plan", "state_decision"))
+    assert plan.attributes["slots"] == [1, 2]                                  # still there to be read live
+    assert "*" in plan.state_info["unrecorded_attributes"]
+    assert "*" not in decision.state_info["unrecorded_attributes"]
+
+
 async def test_values_home_assistant_would_reject_become_unknown_not_errors(hass, engine_client, caplog):  # noqa: F811
     caplog.set_level(logging.WARNING)
     ask, client = engine_client, engine_client.client
