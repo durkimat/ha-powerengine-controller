@@ -1,0 +1,63 @@
+# Engine v3: act when it matters, and show outcomes
+
+> **Status: design and first experiment (3 Dec 2026). Nothing here runs live.** Based on engine v2; v2 stays as it is
+> while v3 is tried in the simulator.
+
+## 1. The owner's aims
+
+* Decisions ask **whether it matters**. Where two choices come to the same thing, the battery carries on, whatever the
+  raw arithmetic's winner; where it does matter, it acts quickly.
+* **Simple must not mean dearer.** Every change is measured on stored days against engine v2. Continuous improvement.
+* **Profiles** first: a few simple choices. All the detailed settings stay, in an advanced mode.
+* Users see **outcomes**: what it is doing, what is coming, money saved and earned. The value of a stored kWh and the
+  thresholds are the engine's inner workings and are not shown by default.
+* Behaviour may be adjusted from what is learned, but only with a way of noticing that something is wrong.
+
+## 2. Evidence at the start
+
+Live, 20 Nov to 3 Dec: about 30 mode changes a day, about 40% of spells under 10 minutes. Of 269 price-driven spells,
+the 61 under 10 minutes held a typical 0.35p at stake and 1.5% of all the money at stake (estimated from the value and
+threshold at the start of each spell). True Hold was about 2% of the time, mostly the battery at its floor and the car.
+
+## 3. Control
+
+| Part | What it does | State |
+|---|---|---|
+| Switch budget | The plan's wish to change mode is followed once staying put has cost a set number of pence, added up while the wish lasts. The cost is the plan's own (value curves, all forecast scenarios). Rules, grid events, the car, the floor and a run that has reached its level act at once | Experiment: `engine_v2.execute.SWITCH_BUDGET_P`, off by default |
+| Near-ties in the plan | Among plans within a few pence of the best, prefer the one with the fewest changes (e.g. self-use and Hold alternating through a day at one price) | Not started |
+| Surprise monitor | Notice when reality leaves the forecast's range, the value jumps with nothing new, the plan keeps rewriting itself, or inputs are implausible. Watch and report first; later act more cautiously and stop learning from that period | Not started |
+| Learned odds | Slots appearing or being withdrawn, the car charging, house and sun as calibrated ranges | Not started |
+| Bounded self-tuning | A few settings, each with limits and a most-per-week change; a challenger runs beside the live engine and must do better on days it was not tuned on; every change shown and reversible | Not started |
+
+Hard limits are never learned. Machine learning only where it measurably beats the simple method. No learning of the
+decisions themselves by trial and error. A Predbat-style timer and rules design is not a reference.
+
+## 4. How a change is judged
+
+On the same stored days, against engine v2 with the same settings:
+
+1. **Money:** the simulator's adjusted cost. A change that costs money is not accepted for the sake of calm.
+2. **Calm:** mode changes and flip-flops.
+3. **Safety margins:** time at the floor, grid events met.
+4. **Not fitted to the days:** a setting chosen on some days must hold on others.
+
+## 5. Data
+
+Cost records since 11 Sep; engine history since 6 Oct; forecast snapshots for 24 Oct to 7 Nov (recovered from the
+7 Nov backup) and from 19 Nov. The app keeps snapshots 14 days: it should keep them as long as the other records (about
+1 MB a day). 8 to 18 Nov are lost.
+
+## 6. Screens
+
+* **Front page:** energy flow (solar, grid, home, car, battery), one sentence, how much it matters, the next 24 hours as
+  a few blocks (faded where uncertain), money.
+* **Profiles:** Earn most, Balanced, Home first. A profile sets the switch budget, overnight selling and what is kept
+  for the house.
+* **Advanced mode:** today's pages and settings.
+
+Mock-up with made-up figures: the owner's private mock-ups repository, `powerengine-front/`.
+
+## 7. Open questions
+
+* Do profiles replace settings, or set defaults that an advanced user's own values override?
+* Is v3 a third engine choice beside v2 (safest), switched on only after a shadow period?
