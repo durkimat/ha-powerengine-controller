@@ -2,6 +2,17 @@
 
 Every release lists **Behaviour changes** (anything that changes what PowerEngine does to your system) first.
 
+## 0.9.245 (beta)
+
+### Behaviour changes
+
+- **PowerEngine's sensor details are no longer saved in Home Assistant's history database.** Each sensor's value is still recorded, with its statistics, and everything is still shown live. The attached details (plans, charts, reports and logs) were about 20 MB a day of the database; PowerEngine keeps its own records of costs and engine history in its own files. The decision sensor's details are still saved.
+- Looking at an earlier time in Home Assistant's history now shows a PowerEngine sensor's value but not those details. Details already saved stay until the database removes them by age.
+
+### Other
+
+- **A Home Assistant restart is needed** for this one to take effect.
+
 ## 0.9.244 (beta)
 
 ### Behaviour changes
