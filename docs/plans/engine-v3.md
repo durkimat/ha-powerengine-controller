@@ -73,13 +73,18 @@ race. Instead:
   disagree. It lives in the tariff adapter and is published for the screen and the records.
 * The supplier's price sensor checks it. A difference lasting more than 2 minutes is reported, kept in the record of
   untrusted periods, and the supplier's price is used until they agree again. Billing figures remain the check on both.
-* A slot list that empties while slots had over 10 minutes to run is not believed at once: it waits for another poll.
+* When the slot list empties unexpectedly with the car plugged in, ask for slots again promptly (see below).
 
 Measured on live history, 6 Oct to 4 Dec (58.9 days), slot price (off-peak 23:00 to 06:00) against `current_rate`:
 they differ 0.47% of the time, in 682 episodes; 677 end within 60 s to 2 min, 4 last longer (at most about 4 min);
 in 675 the price sensor came round to the slot price. 65 episodes held two or more live mode changes (70 beyond the
-first, of 1961). The slot list emptied with over 10 minutes to run 36 times: back within 4 minutes 11, 13 minutes 15;
-13 of those 15 followed the car connecting by under 4 minutes.
+first, of 1961).
+
+The slot list emptied with over 10 minutes to run 36 times; 18 were back within 30 minutes, and in 17 of those the
+ready-by time had been changed (a request) 1.3 to 3.9 minutes before they returned. The integration keeps its cached
+list when a fetch fails, so an empty list is EDF's own answer: it does not come back by waiting or polling, it comes back
+after a new request. Some gaps go with the car being unplugged. (An earlier version of this note said 13 of 15 quick
+returns followed the car connecting; that was a counting error: 2 of 15 did, 13 of all 36.)
 
 Next: build it in the simulator and compare money and changes. The replay's inputs are saved at most once in five
 minutes, so the test needs the exact timings from the recorder history.
