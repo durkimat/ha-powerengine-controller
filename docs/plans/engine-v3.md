@@ -63,6 +63,24 @@ Round 2 (running): a settle time while the inputs disagree (`SETTLE_S`), the exi
 `price_churn_hold_s`, the switch budget with its total draining instead of resetting and the plan's paid moves allowed,
 and a switch cost of 3p as a first stand-in for preferring the steadiest of near-equal plans.
 
+### Round 2 (4 Dec 2026): nothing accepted yet
+
+Same 23 days. Money is the change in adjusted cost against v2 (negative is better); "early" 24 Oct to 6 Nov (14 days),
+"later" 24 Nov to 2 Dec (9 days).
+
+| Variant | Money | Early | Later | Mode changes (v2 708) | Flip-flops (v2 65) |
+|---|---|---|---|---|---|
+| Price churn hold 150 s | -£0.18 | -0.32 | +0.13 | 679 | 56 |
+| Churn hold and settle 150 s | -£0.32 | -0.41 | +0.09 | 673 | 57 |
+| Switch cost 3p | -£0.05 | -0.17 | +0.12 | 645 | 59 |
+| Settle 150 s | +£0.20 | -0.04 | +0.24 | 686 | 56 |
+| Settle 300 s | +£0.23 | -0.07 | +0.30 | 681 | 52 |
+| Switch budget 1p, repaired | +£0.41 | +0.02 | +0.39 | 664 | 49 |
+| Budget 1p and settle | +£0.81 | +0.17 | +0.64 | 658 | 45 |
+
+No variant gains on both sets of days. The differences are about 1% of the money. The replay holds each input at most
+once in five minutes, so it cannot judge fixes for lags of a minute: an exact-timing replay is needed first.
+
 ### The slot price: one price from the smart slots (the owner's idea, 4 Dec 2026)
 
 The smart-slot sensor changes first and the price sensors follow. Treating them as two signals that must agree is a
