@@ -126,6 +126,26 @@ The money gain comes with the slot price but is thin and rests largely on a few 
 for about 2p a day: a candidate for a calm profile, not a free improvement. To do: why the slot price raises flip-flops;
 asking again when slots vanish; judge on days not yet seen.
 
+### Round 5: keeping the mode where it makes no real difference (4 Dec 2026)
+
+Exact timings, 23 days. `TIE_P` is the plan carrying on where doing so costs within that many pence over everything to
+come. Money against v2, negative better.
+
+| Variant | Money | Early | Later | Less best two | Mode changes | Flip-flops |
+|---|---|---|---|---|---|---|
+| Tie 0.5p | -£0.24 | +0.02 | -0.26 | +0.07 | 636 | 45 |
+| Tie 1p | -£0.65 | -0.40 | -0.25 | -0.16 | 631 | 47 |
+| Tie 2p | -£0.42 | -0.39 | -0.03 | +0.01 | 585 | 40 |
+| Slot price | -£0.33 | -0.33 | 0.00 | -0.10 | 652 | 54 |
+| Slot price, tie 0.5p | -£0.25 | -0.09 | -0.16 | +0.09 | 611 | 50 |
+| **Slot price, tie 1p** | **-£1.08** | -0.89 | -0.19 | -0.56 | 595 | 46 |
+
+Today (v2): 672 changes, 48 flip-flops. Slot price with a 1p tie is the best so far, but 0.5p does much worse than 1p,
+a sign of how much chance is in 23 days; and it runs the battery a little lower (at or below 13% for 9.7 h against 8.7).
+
+Half-hour slot ends: of 252 daytime ones, 60% were cheap again within 7 minutes (about 76% with the car there, 2%
+unplugged). Round 6 tries a grace for them.
+
 ## 4. How a change is judged
 
 On the same stored days, against engine v2 with the same settings:
