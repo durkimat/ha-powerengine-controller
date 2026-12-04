@@ -1003,6 +1003,22 @@ test("older history comes a week to a row: it counts as its days, and a range th
   assert.deepEqual(all.map((x) => [x.date, x.n || 1]), [["2026-09-07", 7], ["2026-09-14", 2], ["2026-09-21", 1]]);
 });
 
+test("the optimisation tests tally reads as money better or worse than PowerEngine as it runs", () => {
+  assert.match(h.optTally(undefined).status, /Waiting/);
+  assert.match(h.optTally({ state: "0", attributes: { on: false } }).status, /Switched off/);
+  assert.match(h.optTally({ state: "0", attributes: { on: true } }).status, /first result/);
+  const t = h.optTally({ state: "2", attributes: { on: true, since: "2026-12-06",
+    variants: [{ key: "today", label: "As it runs" }, { key: "carry", label: "Carry on" }],
+    totals: [{ key: "today", better: 0, changes: 60, flips: 6 }, { key: "carry", better: -0.05, days_better: 1, days_worse: 1, changes: 50, flips: 2 }],
+    days: [{ day: "2026-12-07", status: "ok", v: [[0, 30, 3], [0.1, 25, 1]] }, { day: "2026-12-06", status: "skipped", reason: "not recorded" }] } });
+  assert.match(t.status, /2 days counted/);
+  assert.equal(t.rows[0].money, "benchmark");
+  assert.equal(t.rows[1].money, "£0.05 worse");
+  assert.deepEqual(t.names, ["Carry on"]);
+  assert.equal(t.days[0].cells[0].money, "£0.10 better");
+  assert.equal(t.days[1].reason, "not recorded");
+});
+
 test("catalogueAttrs joins a catalogue split across numbered sensors, and waits for a missing part", () => {
   const st = (attrs, state = "1") => ({ state, attributes: attrs });
   const one = { "sensor.pe_map_catalogue": st({ roles: [{ key: "a" }] }) };

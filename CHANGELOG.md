@@ -2,6 +2,19 @@
 
 Every release lists **Behaviour changes** (anything that changes what PowerEngine does to your system) first.
 
+## 0.9.247 (beta)
+
+### Behaviour changes
+
+- **New: optimisation tests each night (off until you switch it on).** After the nightly engine comparison, PowerEngine replays yesterday a few more times with changes that are being tried, and keeps a running tally at the top of the Simulator page: money better or worse than PowerEngine as it runs, changes of mode and quick back-and-forth, day by day. Switch on "Optimisation tests each night" on the Config page, under Costs page extras. It takes about half an hour more at low priority and controls nothing.
+- **Prices and smart slots are now recorded as they change** in the daily forecast record (before, at most once every five minutes), so the tests are fair. The record grows from about 1 MB to about 2 MB a day.
+- What PowerEngine plans and does in your home is unchanged: the changes being tested are switched off outside the replays.
+
+### Other
+
+- The first result appears the morning after the first whole day recorded by this version.
+- Reload open browser tabs after updating. No Home Assistant restart is needed.
+
 ## 0.9.246 (beta)
 
 ### Behaviour changes

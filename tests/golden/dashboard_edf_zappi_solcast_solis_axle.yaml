@@ -1036,6 +1036,9 @@ views:
           # demo banner and start button: hides itself unless PowerEngine is not set up yet or a demo is running
           - type: custom:powerengine-demo-card
             grid_options: {columns: full}
+          # the nightly optimisation tests, added up (sensor.pe_diag_opt_tests)
+          - type: custom:powerengine-tests-tally-card
+            grid_options: {columns: full}
           - type: markdown
             grid_options: {columns: full}
             content: |-

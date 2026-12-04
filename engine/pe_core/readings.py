@@ -249,6 +249,10 @@ def read(cfg: Config, get_state: GetState, now: datetime | None = None, tariff: 
         r.dispatches, r.completed_dispatches = hold.keep(
             "dispatches", (r.dispatches, r.completed_dispatches), slots_ok, r.now, "The smart-charge slots")
 
+    own_price = getattr(tariff, "slot_price", None)
+    if own_price is not None:
+        r.rates, r.import_rate = own_price(state, r.rates, r.import_rate, r.now)
+
     r.ev_plug, r.ev_status, r.ev_mode, r.ev_session_kwh = (ev_raw["plug"], ev_raw["status"], ev_raw["mode"],
                                                             ev_raw["session_kwh"])
 
