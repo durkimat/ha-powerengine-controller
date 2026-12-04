@@ -48,6 +48,21 @@ Flip-flops fall by a quarter to over half, but changes by only 8 to 16%, and eve
 why. Suspects: most changes bypass the budget (runs reaching their level, rules, the car); the plan's deliberate early
 charge looks like a negative cost of staying, so it is never taken; the total resets whenever the wish flickers.
 
+### What causes the changes (4 Dec 2026)
+
+689 mode changes in the 23 days' replays of v2: a price 250 (52 spells under 10 minutes), a run reaching its level
+191 (33), the live price differing from the plan 70 (11), new prices published 43 (21), a slot ending 35 (19, a typical
+0.57p at stake), the car 43, smart slots changing 17.
+
+A repeating pattern: when smart slots move or a half-hour turns, the slot list, the live price and the published rates
+update one to three minutes apart. The engine decides on each step, with a value of stored energy worked out for the old
+prices, and changes mode two to four times in a few minutes. The live history shows the same at half-hours during slots.
+Caveat: snapshots hold an entity at most once in five minutes, so the replay may stretch these gaps.
+
+Round 2 (running): a settle time while the inputs disagree (`SETTLE_S`), the existing but unused
+`price_churn_hold_s`, the switch budget with its total draining instead of resetting and the plan's paid moves allowed,
+and a switch cost of 3p as a first stand-in for preferring the steadiest of near-equal plans.
+
 ## 4. How a change is judged
 
 On the same stored days, against engine v2 with the same settings:
