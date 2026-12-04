@@ -59,3 +59,16 @@ def test_the_suppliers_price_wins_after_two_minutes_of_disagreeing(on):
 def test_unreadable_slots_leave_the_suppliers_figures(on):
     r = rates()
     assert on.slot_price(states([], "unavailable"), r, 0.2884, DAY) == (r, 0.2884)
+
+
+def test_a_slot_that_ends_at_the_half_hour_is_given_a_grace_while_the_car_is_there(on, monkeypatch):
+    monkeypatch.setattr(kraken, "SLOT_GRACE_S", 360)
+    planned = [slot(14, 14.5)]
+
+    def states_with(available):
+        return lambda role: {"state": "off", "attributes": {"planned_dispatches": planned,
+                                                            "pe_smart_available": available}}
+    soon = DAY + timedelta(hours=14.5, seconds=100)
+    assert on.slot_price(states_with(True), rates(), 0.2884, soon)[1] == 0.0666
+    assert on.slot_price(states_with(False), rates(), 0.2884, soon)[1] == 0.2884
+    assert on.slot_price(states_with(True), rates(), 0.2884, soon + timedelta(minutes=5))[1] == 0.2884

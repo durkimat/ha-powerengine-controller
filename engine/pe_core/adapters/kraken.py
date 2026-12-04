@@ -33,6 +33,9 @@ SLOT_PRICE_CHECK_S = 120
 OFF_PEAK_HOURS = (23, 6)                    # EDF smart charging: local time
 OFF_PEAK_ZONE = "Europe/London"
 BUMP_SOURCES = ("boost", "bump-charge", "bump_charge")
+# A slot that "ends" at a half-hour while the car is there is usually given again at the supplier's next poll (about 3
+# minutes later). With a grace above zero, the half-hour just begun still counts as in the slot for that long.
+SLOT_GRACE_S = 0
 
 SUPPLIERS = {
     "edf": {SUPPLIER: "EDF", TARIFF: "EDF tariff", DISPATCH: "EDF smart slot", DISPATCH_SHORT: "EDF slot",
@@ -114,20 +117,26 @@ class KrakenTariff:
         slots = parse_windows(items)
         zone = ZoneInfo(OFF_PEAK_ZONE)
         first, last = OFF_PEAK_HOURS
+        started = now.replace(minute=0 if now.minute < 30 else 30, second=0, microsecond=0)
+        state_of = str(((state("smart_state") or {}).get("state")) or "").upper()
+        there = attrs.get("pe_smart_available", not state_of.endswith("NOT_AVAILABLE") and state_of != "")
+        grace = bool(SLOT_GRACE_S and there and (now - started).total_seconds() < SLOT_GRACE_S
+                     and any(s.start < started and s.end >= started for s in slots))
         out, ours = [], None
         for w in rates:
             if w.end <= now or w.value == 0:                       # past, or free: as published
                 value = w.value
             else:
                 hour = w.start.astimezone(zone).hour
-                inside = hour >= first or hour < last or any(s.start < w.end and s.end > w.start for s in slots)
+                inside = hour >= first or hour < last or any(s.start < w.end and s.end > w.start for s in slots) \
+                    or (grace and w.start <= now < w.end)
                 value = cheap if inside else dear
             out.append(Window(w.start, w.end, value))
             if w.start <= now < w.end:
                 ours = value
         if ours is None or live is None:
             return rates, live
-        if abs(ours - live) < 0.005:
+        if abs(ours - live) < 0.005 or grace:                  # in the grace the supplier's price is behind too
             self.__class__._differ_since = None
             return out, ours
         since = self.__class__._differ_since = self.__class__._differ_since or now
