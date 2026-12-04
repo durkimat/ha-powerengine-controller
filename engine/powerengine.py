@@ -5112,6 +5112,7 @@ class Engine:
             self._publish_v2_settings()
             self._publish_notify()
             self._publish_if_changed("state_engine", self._engine_name(), self._engine_attrs())    # the choice, now
+            self._compare_tests_publish()                  # the tests may have been switched on or off
             if self._engine_name() != engine_before:
                 self._engine_switched(choice_before)
             elif self._engine_choice() != choice_before:         # v2 and 2.1 beta: one engine, other settings
