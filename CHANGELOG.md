@@ -2,6 +2,18 @@
 
 Every release lists **Behaviour changes** (anything that changes what PowerEngine does to your system) first.
 
+## 0.9.246 (beta)
+
+### Behaviour changes
+
+- **The daily record of forecasts, prices and smart slots as they were is now kept for 5 years.** It was kept for 14 days, so there was little to test changes to PowerEngine against. Days already removed do not come back.
+- About 1 MB a day beside PowerEngine's other records, so about 2 GB after 5 years. In a Home Assistant backup it compresses to roughly a tenth of that.
+
+### Other
+
+- The diagnostics export counts every day kept but opens only the last 14.
+- What PowerEngine plans and does is unchanged. No Home Assistant restart is needed.
+
 ## 0.9.245 (beta)
 
 ### Behaviour changes
