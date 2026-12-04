@@ -88,6 +88,7 @@ const FEATURES = [
   ["damp_restart", "Restart hold-off", "After PowerEngine starts, or control resumes or goes live, write nothing for a few minutes (Restart hold-off setting) while the plan and its inputs settle. The inverter keeps running the windows already set. Safety changes (grid events, free power, the car charging, the reserve) never wait."],
   ["damp_bursts", "Burst damping", "The first change to a window slot, current or the mode goes straight through; another change to the same thing within the Burst window waits until the plan has been steady for the Burst settle time, so several quick changes become one write. Off by default while its effect is evaluated. Safety changes never wait."],
   ["engine_compare", "Compare the two engines each night", "Each night, replay yesterday with engine v1 and engine v2 (using the forecasts as they were) and show on the Costs page what each would have saved. It runs in the background on your PowerEngine and changes nothing."],
+  ["optimisation_tests", "Optimisation tests each night", "After the nightly comparison, replay yesterday a few more times with changes to PowerEngine that are being tried, and keep a running tally at the top of the Simulator page. It runs in the background, takes about half an hour more, and changes nothing. Needs the nightly comparison on."],
   ["tariff_simulator", "Tariff simulator", "Each night at 01:30, compare your recorded days on current Octopus and EDF tariffs (fetched from their public tariff lists) and notify you if one would save noticeably. Reads only; changes nothing."],
 ];
 const NOTIFY_EVENTS = [
@@ -280,7 +281,7 @@ function alexaSpeakerKinds(names, devices) {
   });
   return { speakers: names.filter((n) => !groups.has(n)), groups: names.filter((n) => groups.has(n)) };
 }
-const FEATURE_DEFAULTS = { auto_cheap_threshold: true, fill_when_cheap: true, smart_charge_optimisation: true, arbitrage: false, grid_events: true, free_power_days: true, tariff_simulator: true, engine_compare: true, optimised_plan: true,
+const FEATURE_DEFAULTS = { auto_cheap_threshold: true, fill_when_cheap: true, smart_charge_optimisation: true, arbitrage: false, grid_events: true, free_power_days: true, tariff_simulator: true, engine_compare: true, optimisation_tests: false, optimised_plan: true,
   learn_taper: true, learn_conversion: true, learn_reserve: true, learn_export: true, learn_car: true, learn_car_min: true, cold_caution: true, cold_learning: true,
   damp_restart: true, damp_bursts: false, deep_overnight: true,
   use_check_meter: true, grid_event_plus_export: true, grid_event_stop_car: true, grid_event_heating_setback: false, slots_whole_house: true, smart_skip_full_car: false };
@@ -457,7 +458,7 @@ const TOPICS = [
     damp: { note: "Holding inverter writes back briefly when the settings are likely to change again, to save writes. Health tab, Inverter writes today, shows how many changes were held back.",
       features: ["damp_restart", "damp_bursts"], settings: ["damp_restart_min", "damp_burst_window_min", "damp_burst_settle_min"] } },
   { key: "extras", title: "Costs page extras",
-    features: ["tariff_simulator", "engine_compare"] },
+    features: ["tariff_simulator", "engine_compare", "optimisation_tests"] },
 ];
 // which group of the Config page each topic sits in (anything unlisted, such as "Other", is with the equipment)
 const TOPIC_GROUP = { battery: "equipment", grid: "equipment", solar: "equipment", car: "equipment", cold: "equipment",
@@ -5143,6 +5144,66 @@ class PowerEngineSimCard extends (typeof HTMLElement !== "undefined" ? HTMLEleme
   }
 }
 
+// ---- Optimisation tests (sensor.pe_diag_opt_tests): the nightly replays of changes being tried, added up ----
+const TESTS_TALLY_ENTITY = "sensor.pe_diag_opt_tests";
+
+/** What the tally says, ready to show. Money is against PowerEngine as it runs (the first variant). Pure. */
+function optTally(st) {
+  const a = (st && st.attributes) || {};
+  const variants = Array.isArray(a.variants) ? a.variants : [];
+  const totals = Array.isArray(a.totals) ? a.totals : [];
+  const counted = Number(st && st.state) || 0;
+  const money = (v) => (Math.abs(v) < 0.005 ? "level" : `${gbp(Math.abs(v))} ${v > 0 ? "better" : "worse"}`);
+  const rows = variants.map((v, i) => {
+    const t = totals.find((x) => x.key === v.key) || {};
+    return { label: v.label, note: v.note, base: i === 0, money: i === 0 ? "benchmark" : money(t.better || 0),
+             better: t.better || 0, days: i === 0 ? "" : `${t.days_better || 0} / ${t.days_worse || 0}`,
+             changes: t.changes || 0, flips: t.flips || 0 };
+  });
+  const days = (Array.isArray(a.days) ? a.days : []).map((d) => ({
+    date: d.day, reason: d.v ? "" : d.reason || d.status,
+    cells: d.v ? d.v.slice(1).map((x) => ({ money: money(x[0]), better: x[0], changes: x[1], flips: x[2] })) : [],
+    base: d.v ? { changes: d.v[0][1], flips: d.v[0][2] } : null }));
+  let status = "";
+  if (!st) status = "Waiting for PowerEngine.";
+  else if (!a.on) status = "Switched off. Turn on “Optimisation tests each night” on the Config page (Costs page extras).";
+  else if (!counted) status = "On. The first result comes the morning after the first whole day it has recorded.";
+  else status = `${counted} day${counted === 1 ? "" : "s"} counted, since ${costsDayLabel(a.since)}.`;
+  return { status, counted, rows: counted ? rows : [], days, names: rows.slice(1).map((r) => r.label) };
+}
+
+class PowerEngineTestsCard extends (typeof HTMLElement !== "undefined" ? HTMLElement : class {}) {
+  setConfig(config) { this._config = config || {}; if (!this.shadowRoot) this.attachShadow({ mode: "open" }); }
+  getCardSize() { return 6; }
+
+  set hass(hass) {
+    this._hass = hass;
+    const st = hass.states[TESTS_TALLY_ENTITY];
+    const sig = st ? `${st.state}|${st.last_updated}` : "none";
+    if (sig === this._sig) return;
+    this._sig = sig;
+    this._render(optTally(st));
+  }
+
+  _render(t) {
+    const cls = (v) => (v > 0.005 ? "ok" : v < -0.005 ? "bad" : "");
+    const totals = t.rows.length ? `<div class="scroll"><table><tr><th>Being tried</th><th>Money</th><th>Days better / worse</th><th>Changes of mode</th><th>Quick back-and-forth</th></tr>${t.rows.map((r) =>
+      `<tr><td>${escHtml(r.label)}<small>${escHtml(r.note || "")}</small></td><td class="${cls(r.better)}">${escHtml(r.money)}</td><td>${escHtml(r.days)}</td><td>${r.changes}</td><td>${r.flips}</td></tr>`).join("")}</table></div>` : "";
+    const days = t.days.length ? `<details${this._open ? " open" : ""}><summary>Day by day</summary><div class="scroll"><table><tr><th>Day</th>${t.names.map((n) => `<th>${escHtml(n)}</th>`).join("")}</tr>${t.days.map((d) =>
+      `<tr><td>${escHtml(costsDayLabel(d.date))}</td>${d.cells.length ? d.cells.map((c) => `<td class="${cls(c.better)}">${escHtml(c.money)}<small>${c.changes - d.base.changes >= 0 ? "+" : ""}${c.changes - d.base.changes} changes</small></td>`).join("") : `<td colspan="${Math.max(1, t.names.length)}"><small>Not counted: ${escHtml(d.reason)}</small></td>`}</tr>`).join("")}</table></div></details>` : "";
+    this.shadowRoot.innerHTML = `<style>.pad{padding:0 16px 16px}p{margin:0 0 10px;color:var(--secondary-text-color)}.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:left;padding:7px 8px 7px 0;border-top:1px solid var(--divider-color);vertical-align:top}th{color:var(--secondary-text-color);font-weight:500}small{display:block;color:var(--secondary-text-color)}.ok{color:var(--success-color,#2e7d32)}.bad{color:var(--error-color,#c62828)}details{margin-top:12px}summary{cursor:pointer}</style>
+      <ha-card header="Optimisation tests"><div class="pad"><p>${escHtml(t.status)} Each night yesterday is replayed with changes being tried; nothing here controls your system.</p>${totals}${days}</div></ha-card>`;
+    const det = this.shadowRoot.querySelector("details");
+    if (det) det.addEventListener("toggle", () => { this._open = det.open; });
+  }
+}
+
+if (typeof customElements !== "undefined" && !customElements.get("powerengine-tests-tally-card")) {
+  customElements.define("powerengine-tests-tally-card", PowerEngineTestsCard);
+  window.customCards = window.customCards || [];
+  window.customCards.push({ type: "powerengine-tests-tally-card", name: "PowerEngine optimisation tests", description: "The running tally of the changes being tried each night." });
+}
+
 if (typeof customElements !== "undefined" && !customElements.get("powerengine-sim-card")) {
   customElements.define("powerengine-sim-card", PowerEngineSimCard);
   window.customCards = window.customCards || [];
@@ -9760,7 +9821,7 @@ class PowerEngineFlowCard extends PowerEngineV2Card {
 });
 
 if (typeof module !== "undefined") {
-  module.exports = { HOUSE_GROUPS, TOPIC_GROUP, routerDraft, routerFromLegacy, withRouter, routerConfig, routerChannelConfig, routerProblem, routeCells, routesFromCells, notifyKinds, newChannelName, NOTIFY_KINDS, whatsappTargets, parseWhatsappTargets, withWhatsapp, catalogueAttrs, alexaSpeakerKinds, alexaTestPayload, ALEXA_TEST_EVENT, alexaDraft, parseHoursBefore, alexaSpeakerName, ALEXA_DEFAULT, v2HistoryProbe, chartLabels, spreadLabels, pickAnswered, pickWaiting, PICK_WAIT_MS, COMBINED_KEYS, v2Forecast, v2ForecastLastDay, v2HistoryReadout, V2_FLOWS, V2_HISTORY_HINT, runRows, REPLAN_EVENT, replanStatus, plannedImportP, hasUpdateService, roleNeed, setupRows, setupSummary, otherControllerValue, effectiveOtherController, guardRolesShown, otherControllerPrompt, testsPauseHint, OTHER_UNSET_PROMPT, GUARD_ROLES, v2Preview, previewLabel, previewBanner, V2_PREVIEW_LINE, historyDayPayload, shiftHistoryDay, demoNeedsReload, DEMO_WAIT, asBool, FEATURES, FEATURE_DEFAULTS, parseSignNote, readout, inUseFor, nowText, instantProblem, effectiveRole, suggestEntity, initialDraft, buildConfig, slugify, summariseAttribute, settingProblem, testSummary, dampingNote, configEntities, diagStates, diagFileName, scrubReport, reportFileName, reportIssueUrl, REPORT_TEMPLATE, diagHistoryIds, peRepos, refreshUpdates, versionLine, logRows, logWhen, escHtml, findRcEntities, controlEntities, chartPts, chartClose, chartWindow, chartTimeTicks, chartNiceTicks, chartAxisRange, chartSmoothPath, chartStepPath, chartReadout, chartModel, CHART_DEFS, flowNum, flowFmt, flowDuration, flowBatteryNote, flowFigures, flowModel, FLOW_ENTITIES, liveLine, TESTS, measuredText, simHistoryPlan, monthRange, topicPlan, roleNeed, matchesSearch, TOPICS, CARD_VERSION, waterfallRows, waterfallCustom, waterfallSteps, costsRange, costsDaily, costsHistoryRows, costsDayCount, costsRowLabel, costsLastDate, costsGrouping, costsGroups, costsGroupBars, costsEventDays, costsEventsOf, costsSummary, costsTodayInfo, costsBars, peParts, costsDayLabel, shownValue, sectionOpen, sectionsLoad, SECTIONS_KEY, overnightReadout, waterfallScale, pct, waterfallShortLabel, compactGbp, fillNames, peRunning, setupRows, setupSummary, demoView, demoEventPayload, configPath, showDemoLink, DEMO_DAYS, NOTIFY_EVENTS, SCREEN, NAME_FALLBACK, SITE_KINDS, SITE_WARNING, SITE_RETEST, siteInfo, siteFirmwareOptions, siteVariant, siteFromSelection, siteChooseInverter, siteNeedsWarning, siteDetectedLine, siteOptionLabel, freeLoadDraft, buildFreeLoads, DEVICE_INPUTS, deviceDraft, deviceNewId, buildDevices, deviceReadout,
+  module.exports = { HOUSE_GROUPS, TOPIC_GROUP, routerDraft, routerFromLegacy, withRouter, routerConfig, routerChannelConfig, routerProblem, routeCells, routesFromCells, notifyKinds, newChannelName, NOTIFY_KINDS, whatsappTargets, parseWhatsappTargets, withWhatsapp, catalogueAttrs, alexaSpeakerKinds, alexaTestPayload, ALEXA_TEST_EVENT, alexaDraft, parseHoursBefore, alexaSpeakerName, ALEXA_DEFAULT, v2HistoryProbe, chartLabels, spreadLabels, pickAnswered, pickWaiting, PICK_WAIT_MS, COMBINED_KEYS, v2Forecast, v2ForecastLastDay, v2HistoryReadout, V2_FLOWS, V2_HISTORY_HINT, runRows, REPLAN_EVENT, replanStatus, plannedImportP, hasUpdateService, roleNeed, setupRows, setupSummary, otherControllerValue, effectiveOtherController, guardRolesShown, otherControllerPrompt, testsPauseHint, OTHER_UNSET_PROMPT, GUARD_ROLES, v2Preview, previewLabel, previewBanner, V2_PREVIEW_LINE, historyDayPayload, shiftHistoryDay, demoNeedsReload, DEMO_WAIT, asBool, FEATURES, FEATURE_DEFAULTS, parseSignNote, readout, inUseFor, nowText, instantProblem, effectiveRole, suggestEntity, initialDraft, buildConfig, slugify, summariseAttribute, settingProblem, testSummary, dampingNote, configEntities, diagStates, diagFileName, scrubReport, reportFileName, reportIssueUrl, REPORT_TEMPLATE, diagHistoryIds, peRepos, refreshUpdates, versionLine, logRows, logWhen, escHtml, findRcEntities, controlEntities, chartPts, chartClose, chartWindow, chartTimeTicks, chartNiceTicks, chartAxisRange, chartSmoothPath, chartStepPath, chartReadout, chartModel, CHART_DEFS, flowNum, flowFmt, flowDuration, flowBatteryNote, flowFigures, flowModel, FLOW_ENTITIES, liveLine, TESTS, measuredText, simHistoryPlan, monthRange, topicPlan, roleNeed, matchesSearch, TOPICS, CARD_VERSION, waterfallRows, waterfallCustom, waterfallSteps, optTally, costsRange, costsDaily, costsHistoryRows, costsDayCount, costsRowLabel, costsLastDate, costsGrouping, costsGroups, costsGroupBars, costsEventDays, costsEventsOf, costsSummary, costsTodayInfo, costsBars, peParts, costsDayLabel, shownValue, sectionOpen, sectionsLoad, SECTIONS_KEY, overnightReadout, waterfallScale, pct, waterfallShortLabel, compactGbp, fillNames, peRunning, setupRows, setupSummary, demoView, demoEventPayload, configPath, showDemoLink, DEMO_DAYS, NOTIFY_EVENTS, SCREEN, NAME_FALLBACK, SITE_KINDS, SITE_WARNING, SITE_RETEST, siteInfo, siteFirmwareOptions, siteVariant, siteFromSelection, siteChooseInverter, siteNeedsWarning, siteDetectedLine, siteOptionLabel, freeLoadDraft, buildFreeLoads, DEVICE_INPUTS, deviceDraft, deviceNewId, buildDevices, deviceReadout,
   wizardDeviceName, wizardInUse, wizardOthers, wizardUsedEntities, wizardPlantFromDevice, wizardPlantId, EXPORT_FORMAT, EXPORT_VERSION, EXPORT_STATE_MAX, wizardInfo, wizardFacts, wizardMatch, wizardCandidates, wizardRoles, wizardSuggest, wizardPlantGuess, wizardMissing, wizardWatts, wizardSignCheck, wizardBalance, scrubText, buildCandidateExport, candidateFileName, wizardEnergyDevices,
   SYSTEM_DRAFT_KEY, systemKinds, systemItems, systemMissingParts, opsSet, opsRemove, opsUndoRemove, opsTag, opsSummary, applyOps, featuresLeftOut, buildApplyConfig, equipmentOf, systemFingerprint, overlayEquipment, systemImpact, systemDraftLoad, systemDraftSave,
   OVERRIDE_MODES, OVERRIDE_PERIODS, OVERRIDE_MAX_SLOTS, inverterWords, overrideEndOptions, overridePayload, overrideView, overrideSummary,

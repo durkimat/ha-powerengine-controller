@@ -24,7 +24,7 @@ from datetime import date, datetime
 
 import yaml
 
-from . import efficiency, results, settings, whatif
+from . import efficiency, experiments, results, settings, whatif
 from .day import KEY, Refused, load_day, metered_cost
 from .replay import Scenario, compare_day
 from .snapfeed import SnapshotFeed
@@ -137,9 +137,14 @@ def main(argv=None) -> int:
     ap.add_argument("--out", default=None, help="result file (default: <save dir>/costs/compare/<day>.json)")
     ap.add_argument("--hours", type=float, default=24.0, help="replay only this many hours from midnight (tests)")
     ap.add_argument("--no-what-if", action="store_true", help="skip the extra replay with the real sun and house use")
+    ap.add_argument("--experiments", action="store_true", help="afterwards, run the optimisation tests on the day")
     a = ap.parse_args(argv)
-    return run_day(a.save_dir, date.fromisoformat(a.day), a.hours, a.out,
-                   lambda *m: print(*m, file=sys.stderr, flush=True), what_if=not a.no_what_if)
+    day = date.fromisoformat(a.day)
+    say = lambda *m: print(*m, file=sys.stderr, flush=True)  # noqa: E731
+    code = run_day(a.save_dir, day, a.hours, a.out, say, what_if=not a.no_what_if)
+    if a.experiments and code == 0:                  # the comparison is saved: the tests can't lose it
+        say(f"{day}: optimisation tests: {experiments.run_day(a.save_dir, day, a.hours, say)['status']}")
+    return code
 
 
 if __name__ == "__main__":

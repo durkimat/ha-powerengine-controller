@@ -274,3 +274,16 @@ def test_prune_keeps_five_years_and_summary_counts(tmp_path):
     s = fcsnap.summary(str(tmp_path))
     assert s["days_kept"] == 1 and s["entries"] == 1 and s["bytes"] > 0
     assert fcsnap.summary(str(tmp_path / "nope")) == {"days_kept": 0, "entries": 0, "bytes": 0, "days": []}
+
+
+def test_prices_and_smart_slots_are_saved_as_they_change(tmp_path):
+    w = fcsnap.SnapshotWriter(str(tmp_path), LON)
+    roles = {"smart_dispatches": "binary_sensor.slots", "solar_forecast_today": "sensor.solar"}
+    start = datetime(2026, 10, 7, 12, tzinfo=timezone.utc)
+    for i in range(3):
+        w.observe(start + timedelta(seconds=60 * i), roles,
+                  {"binary_sensor.slots": {"state": str(i)}, "sensor.solar": {"state": str(i)}})
+    entries = json.loads((tmp_path / "2026-10-07.json").read_text())
+    assert entries["exact"] is True
+    assert [sorted(e["states"]) for e in entries["entries"]] == [
+        ["binary_sensor.slots", "sensor.solar"], ["binary_sensor.slots"], ["binary_sensor.slots"]]

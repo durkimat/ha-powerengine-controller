@@ -64,6 +64,7 @@ from pe_core.certainty import Certainty
 from pe_core.chargerwatch import NOT_MAPPED, ChargerWatch, Facts
 from pe_core.checks import OK, blocking, check, degraded, summarise
 from pe_core.commands import from_pe_command, from_service
+from pe_core.compare import experiments
 from pe_core.compare import results as compare_results
 from pe_core.compare import sensor as compare_sensor
 from pe_core.compare.schedule import Scheduler as CompareScheduler
@@ -418,7 +419,7 @@ class Engine:
         if not self._demo:                                       # engine comparison: yesterday, replayed apart
             self.host.call_daily(self._compare_start, COMPARE_START)
             self.host.call_every(self._compare_poll, f"now+{COMPARE_POLL_S}", COMPARE_POLL_S)
-        self.host.call_later(lambda kwargs: self._compare_publish(), 30)
+        self.host.call_later(lambda kwargs: (self._compare_tests_publish(), self._compare_publish()), 30)
         self.host.call_every(self._clock_step, "now+45", 600)          # inverter clock drift; sync in Active
         self.host.call_every(self._publish_history, "now+60", 900)     # Plan history tab (today fills in as it goes)
         if not self._demo:                                       # (the demo makes no calls to the internet)
@@ -1936,6 +1937,14 @@ class Engine:
                 st = self.host.get_state(eid, attribute="all")
                 if isinstance(st, dict):
                     states[eid] = {"state": st.get("state"), "attributes": st.get("attributes") or {}}
+            inputs = getattr(self.cfg, "inputs", None) or {}
+            slots_eid, smart = roles.get("smart_dispatches"), (inputs.get("smart_state") or {}).get("entity")
+            if slots_eid in states and smart:                  # whether smart control saw the car: the tests ask
+                seen_car = str(self.host.get_state(smart) or "").upper()
+                states[slots_eid]["attributes"] = {
+                    **states[slots_eid]["attributes"],
+                    "pe_smart_available": seen_car not in ("", "UNKNOWN", "UNAVAILABLE", "NONE")
+                    and not seen_car.endswith("NOT_AVAILABLE")}
             local = r.now.astimezone(self.tz or timezone.utc)
             seen = fcsnap.slot_first_seen(self.slots.slots, local.date(), self.tz or timezone.utc) \
                 if getattr(self, "slots", None) else None
@@ -4474,6 +4483,7 @@ class Engine:
             return
         try:
             sched = self._compare_scheduler()
+            sched.experiments = bool(self.cfg.features.get("optimisation_tests", False))
             today = self._today()
             days = sched.nightly(today)
             compare_results.prune(self._compare_costs(), today)
@@ -4482,6 +4492,7 @@ class Engine:
             self._compare_events(sched.poll())
         except Exception as err:
             self.log(f"Engine comparison could not start: {err!r}", level="WARNING")
+        self._compare_tests_publish()
         self._compare_publish()
 
     def _compare_poll(self, kwargs=None):
@@ -4493,6 +4504,7 @@ class Engine:
             events = sched.poll()
             self._compare_events(events)
             if events or was != sched.running:
+                self._compare_tests_publish()
                 self._compare_publish()
         except Exception as err:
             self.log(f"Engine comparison check failed: {err!r}", level="WARNING")
@@ -4518,6 +4530,7 @@ class Engine:
         if why:
             return say(False, f"Not started: {why}.")
         self.log(f"Engine comparison: replaying {day} again, asked for from the card")
+        self._compare_tests_publish()
         self._compare_publish()
         say(True, f"Comparing {day.isoformat()} again. It runs in the background and takes about 15 minutes.")
 
@@ -4540,6 +4553,16 @@ class Engine:
         hh, mm, ss = (int(x) for x in COMPARE_START.split(":"))
         nxt = now.replace(hour=hh, minute=mm, second=ss, microsecond=0)
         return (nxt if nxt > now else nxt + timedelta(days=1)).isoformat(timespec="seconds")
+
+    def _compare_tests_publish(self):
+        """sensor.pe_diag_opt_tests: the nightly optimisation tests added up (pe_core/compare/experiments.py)."""
+        try:
+            if self.cfg is None or self._demo:
+                return
+            on = self._compare_on() and bool(self.cfg.features.get("optimisation_tests", False))
+            self._publish_if_changed("diag_opt_tests", *experiments.tally(self._compare_costs(), on=on))
+        except Exception as err:
+            self.log(f"Optimisation tests sensor failed: {err!r}", level="WARNING")
 
     def _compare_publish(self):
         try:

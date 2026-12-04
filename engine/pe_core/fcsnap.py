@@ -29,10 +29,13 @@ VERSION = 1
 KEEP_DAYS = 1827             # five years, about 1 MB a day (14 days until 0.9.246)
 SUMMARY_DAYS = 14            # the days the diagnostics export opens and lists
 MIN_GAP_S = 300                  # one entry per entity per 5 minutes
+# The prices and smart slots are saved as they change: they update a minute or two apart, and a replay that holds them
+# for five minutes can't test how PowerEngine copes with that (0.9.247).
+EXACT_ROLES = ("import_rate_now", "import_rates_today", "import_rates_tomorrow", "smart_dispatches")
 # A real day is about 1 to 1.5 MB (6 Oct, from the owner's export: 470 KB by 06:46, the EDF dispatch list is 13 KB and
 # changes ~40 times a day, each Solcast entity 12 KB). 800 KB / 1 MB (the first build) would have cut the evening off.
-SOFT_BYTES = 3_000_000           # past this an entity is written at most every 30 minutes
-HARD_BYTES = 5_000_000           # past this nothing more is written that day
+SOFT_BYTES = 8_000_000           # past this an entity is written at most every 30 minutes
+HARD_BYTES = 12_000_000           # past this nothing more is written that day
 SLOW_GAP_S = 1800
 FIRST_SEEN_BEFORE = timedelta(days=1)       # smart slots near the day: from a day before ...
 FIRST_SEEN_AFTER = timedelta(days=3)        # ... to three days after its start
@@ -187,7 +190,7 @@ class SnapshotWriter:
         data = _read_json(self._path(day), None)
         if not isinstance(data, dict) or data.get("version") != VERSION or not data.get("entries"):
             self._data = {"version": VERSION, "day": day, "tz": str(self.tz) if self.tz else "UTC",
-                          "roles": {}, "entries": []}
+                          "exact": True, "roles": {}, "entries": []}       # exact: EXACT_ROLES saved as they changed
             self._last, self._at, self._profile, self._first_seen, self._bytes = {}, {}, None, None, 0
             return True
         self._data = data                          # a restart in the day: carry on from what is saved
@@ -215,8 +218,10 @@ class SnapshotWriter:
             self.prune(local.date())
         data = self._data
         new_states: dict[str, dict] = {}
-        gap = SLOW_GAP_S if self._bytes > SOFT_BYTES else MIN_GAP_S
+        slow = self._bytes > SOFT_BYTES
+        exact = {roles[r] for r in EXACT_ROLES if r in roles}
         for eid, st in states.items():
+            gap = SLOW_GAP_S if slow else 0 if eid in exact else MIN_GAP_S
             if st is None:
                 continue
             value = {"state": _plain(st.get("state")), "attributes": _plain(st.get("attributes") or {})}

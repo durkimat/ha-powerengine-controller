@@ -16,6 +16,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from datetime import datetime, timezone
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from ..parsing import State, Window, _is_on, _num, _rate, free_chain, parse_time, parse_windows
 from .base import Dispatch, GridEvent, HomeAssistant
@@ -23,6 +24,18 @@ from .registry import register
 from .vocabulary import DISPATCH, DISPATCH_SHORT, GRID_EVENT, SMART_CHARGE, SUPPLIER, TARIFF
 
 StateFn = Callable[[str], State | None]
+
+# An optimisation test (pe_core/compare/experiments.py), off in the running engine: PowerEngine's own import price, now
+# and ahead, worked out from the smart slots, the off-peak hours and the tariff's two rates, so that the slot list and
+# the price can't disagree. The supplier's live price checks it: after SLOT_PRICE_CHECK_S apart, theirs is used.
+SLOT_PRICE = 0
+SLOT_PRICE_CHECK_S = 120
+OFF_PEAK_HOURS = (23, 6)                    # EDF smart charging: local time
+OFF_PEAK_ZONE = "Europe/London"
+BUMP_SOURCES = ("boost", "bump-charge", "bump_charge")
+# A slot that "ends" at a half-hour while the car is there is usually given again at the supplier's next poll (about 3
+# minutes later). With a grace above zero, the half-hour just begun still counts as in the slot for that long.
+SLOT_GRACE_S = 0
 
 SUPPLIERS = {
     "edf": {SUPPLIER: "EDF", TARIFF: "EDF tariff", DISPATCH: "EDF smart slot", DISPATCH_SHORT: "EDF slot",
@@ -86,6 +99,52 @@ class KrakenTariff:
         """(planned, completed) smart-charge dispatches; each window's value is `charge_in_kwh`."""
         return (parse_windows(self._attr(state, "smart_dispatches", "planned_dispatches"), ("charge_in_kwh",)),
                 parse_windows(self._attr(state, "smart_dispatches", "completed_dispatches"), ("charge_in_kwh",)))
+
+    def slot_price(self, state: StateFn, rates: list[Window], live: float | None,
+                   now: datetime) -> tuple[list[Window], float | None]:
+        """(rates, live price) as the smart slots have them; the supplier's own when the experiment is off, the slots
+        can't be read, there aren't two rates to choose between, or the supplier has disagreed for too long."""
+        raw = state("smart_dispatches")
+        attrs = (raw or {}).get("attributes") or {}
+        if not SLOT_PRICE or str((raw or {}).get("state")) not in ("on", "off") or "planned_dispatches" not in attrs:
+            return rates, live
+        paid = [w.value for w in rates if w.value]
+        if not paid or max(paid) - min(paid) < 0.005:
+            return rates, live
+        cheap, dear = min(paid), max(paid)
+        items = [d for key in ("planned_dispatches", "started_dispatches") for d in attrs.get(key) or []
+                 if str((d or {}).get("source") or "").lower() not in BUMP_SOURCES]
+        slots = parse_windows(items)
+        zone = ZoneInfo(OFF_PEAK_ZONE)
+        first, last = OFF_PEAK_HOURS
+        started = now.replace(minute=0 if now.minute < 30 else 30, second=0, microsecond=0)
+        state_of = str(((state("smart_state") or {}).get("state")) or "").upper()
+        there = attrs.get("pe_smart_available", not state_of.endswith("NOT_AVAILABLE") and state_of != "")
+        grace = bool(SLOT_GRACE_S and there and (now - started).total_seconds() < SLOT_GRACE_S
+                     and any(s.start < started and s.end >= started for s in slots))
+        out, ours = [], None
+        for w in rates:
+            if w.end <= now or w.value == 0:                       # past, or free: as published
+                value = w.value
+            else:
+                hour = w.start.astimezone(zone).hour
+                inside = hour >= first or hour < last or any(s.start < w.end and s.end > w.start for s in slots) \
+                    or (grace and w.start <= now < w.end)
+                value = cheap if inside else dear
+            out.append(Window(w.start, w.end, value))
+            if w.start <= now < w.end:
+                ours = value
+        if ours is None or live is None:
+            return rates, live
+        if abs(ours - live) < 0.005 or grace:                  # in the grace the supplier's price is behind too
+            self.__class__._differ_since = None
+            return out, ours
+        since = self.__class__._differ_since = self.__class__._differ_since or now
+        if (now - since).total_seconds() > SLOT_PRICE_CHECK_S:
+            return rates, live
+        return out, ours
+
+    _differ_since: datetime | None = None
 
     def read_offpeak(self, state: StateFn) -> bool | None:
         off = state("offpeak_now")

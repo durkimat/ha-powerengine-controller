@@ -64,7 +64,8 @@ FEATURES = ("auto_cheap_threshold", "fill_when_cheap", "smart_charge_optimisatio
             "free_power_days", "tariff_simulator", "optimised_plan", "learn_taper", "learn_reserve", "learn_export",
             "learn_car", "cold_caution", "cold_learning", "damp_restart", "damp_bursts", "deep_overnight",
             "use_check_meter", "grid_event_plus_export", "learn_conversion", "slots_whole_house", "smart_skip_full_car",
-            "learn_car_min", "engine_compare", "grid_event_stop_car", "grid_event_heating_setback")
+            "learn_car_min", "engine_compare", "optimisation_tests", "grid_event_stop_car",
+            "grid_event_heating_setback")
 LEGACY_FEATURES = ("use_learned",)          # 0.8.0's single switch, replaced by one per figure: ignored if saved
 FEATURE_DEFAULTS = {"auto_cheap_threshold": True, "fill_when_cheap": True, "smart_charge_optimisation": True,
                     "arbitrage": False, "grid_events": True,
@@ -74,7 +75,8 @@ FEATURE_DEFAULTS = {"auto_cheap_threshold": True, "fill_when_cheap": True, "smar
                     "deep_overnight": True, "use_check_meter": True,
                     "grid_event_plus_export": True, "learn_conversion": True, "slots_whole_house": True,
                     "smart_skip_full_car": False, "learn_car_min": True,
-                    "engine_compare": True, "grid_event_stop_car": True, "grid_event_heating_setback": False}
+                    "engine_compare": True, "optimisation_tests": False, "grid_event_stop_car": True,
+                    "grid_event_heating_setback": False}
 # name: (default, min, max) -- numeric safety settings, all validated
 INT_SAFETY = ("smart_max_requests_per_day",)     # whole numbers: a fractional value is rounded
 # Safety settings that became engine v2 settings: a saved value starts the v2 setting (`parse_v2` `legacy`); no error.

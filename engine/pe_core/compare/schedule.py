@@ -41,6 +41,8 @@ class Scheduler:
         self.now = now_fn or (lambda: datetime.now(timezone.utc))
         self.python = python or sys.executable
         self.nice = nice
+        self.experiments = False                       # also run the optimisation tests (experiments.py) on ...
+        self.experiments_day: date | None = None       # ... this day: yesterday
         self.queue: deque[date] = deque()
         self.forced: set[date] = set()        # days asked for by hand: run even when they already have a result
         self.events: list[dict] = []          # runs that ended (or never started) since the last poll()
@@ -98,6 +100,7 @@ class Scheduler:
 
     def nightly(self, today: date) -> list[date]:
         """Queue tonight's days and start the first if nothing is running. Returns the days queued."""
+        self.experiments_day = today - timedelta(days=1)
         days = [d for d in self.plan(today) if d not in self.queue and d != self.day]
         self.queue.extend(days)
         if not self.running:
@@ -106,6 +109,8 @@ class Scheduler:
 
     def command(self, day: date) -> list[str]:
         cmd = [self.python, "-m", "pe_core.compare.run", "--save-dir", self.save_dir, "--day", day.isoformat()]
+        if self.experiments and day == self.experiments_day:
+            cmd.append("--experiments")
         nice = shutil.which("nice") if self.nice else None
         return [nice, "-n", "10", *cmd] if nice else cmd
 
