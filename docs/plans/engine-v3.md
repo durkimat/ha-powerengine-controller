@@ -146,6 +146,23 @@ a sign of how much chance is in 23 days; and it runs the battery a little lower 
 Half-hour slot ends: of 252 daytime ones, 60% were cheap again within 7 minutes (about 76% with the car there, 2%
 unplugged). Round 6 tries a grace for them.
 
+### Round 6: a grace for slots that end at a half-hour (4 Dec 2026)
+
+| Variant (all with the slot price) | Money | Early | Later | Less best two | Mode changes | Flip-flops |
+|---|---|---|---|---|---|---|
+| Slot price | -£0.33 | -0.33 | 0.00 | -0.10 | 652 | 54 |
+| tie 1p | -£1.08 | -0.89 | -0.19 | -0.56 | 595 | 46 |
+| grace 6 min | +£0.93 | +0.66 | +0.27 | +1.10 | 629 | 45 |
+| grace, tie 1p | +£0.22 | +0.31 | -0.10 | +0.60 | 572 | 35 |
+| grace, tie 2p | +£0.65 | +0.26 | +0.39 | +1.05 | 526 | 35 |
+
+The grace removes nearly all the back-and-forth at half-hour slot ends (21 in v2, 1 to 4 with the grace) but costs about
+£1.26 over the 23 days. Likely cause, not proven: as built it re-prices only the half-hour just begun, so the plan sees
+"cheap for half an hour, then dear", which is not the same as carrying on. A better form holds the mode and the old plan.
+
+Candidates for nightly scoring: slot price with tie 1p (money), slot price with grace and tie 1p (calm, about level),
+tie 1p alone (no new price logic).
+
 ## 4. How a change is judged
 
 On the same stored days, against engine v2 with the same settings:
