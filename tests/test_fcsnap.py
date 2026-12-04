@@ -280,9 +280,10 @@ def test_prices_and_smart_slots_are_saved_as_they_change(tmp_path):
     w = fcsnap.SnapshotWriter(str(tmp_path), LON)
     roles = {"smart_dispatches": "binary_sensor.slots", "solar_forecast_today": "sensor.solar"}
     start = datetime(2026, 10, 7, 12, tzinfo=timezone.utc)
-    for i in range(3):
+    for i, planned in enumerate((0, 1, 2, 2, 2)):               # the last two: only the state moves
         w.observe(start + timedelta(seconds=60 * i), roles,
-                  {"binary_sensor.slots": {"state": str(i)}, "sensor.solar": {"state": str(i)}})
+                  {"binary_sensor.slots": {"state": str(i), "attributes": {"planned": planned}},
+                   "sensor.solar": {"state": str(i), "attributes": {"n": i}}})
     entries = json.loads((tmp_path / "2026-10-07.json").read_text())
     assert entries["exact"] is True
     assert [sorted(e["states"]) for e in entries["entries"]] == [

@@ -30,7 +30,8 @@ KEEP_DAYS = 1827             # five years, about 1 MB a day (14 days until 0.9.2
 SUMMARY_DAYS = 14            # the days the diagnostics export opens and lists
 MIN_GAP_S = 300                  # one entry per entity per 5 minutes
 # The prices and smart slots are saved as they change: they update a minute or two apart, and a replay that holds them
-# for five minutes can't test how PowerEngine copes with that (0.9.247).
+# for five minutes can't test how PowerEngine copes with that (0.9.247). Only a change of their attributes counts: a
+# state alone (a rate list's is the time it was last sent) waits like any other.
 EXACT_ROLES = ("import_rate_now", "import_rates_today", "import_rates_tomorrow", "smart_dispatches")
 # A real day is about 1 to 1.5 MB (6 Oct, from the owner's export: 470 KB by 06:46, the EDF dispatch list is 13 KB and
 # changes ~40 times a day, each Solcast entity 12 KB). 800 KB / 1 MB (the first build) would have cut the evening off.
@@ -180,6 +181,11 @@ class SnapshotWriter:
         self._bytes = 0
         self.skipped = 0                          # updates left out by the size limits (today)
 
+    def _attrs_of(self, eid: str) -> str | None:
+        """The attributes last saved for `eid`, normalised."""
+        saved = self._last.get(eid)
+        return None if saved is None else _norm(json.loads(saved)["attributes"])
+
     def _path(self, day: str) -> str:
         return os.path.join(self.folder, f"{day}.json")
 
@@ -221,13 +227,15 @@ class SnapshotWriter:
         slow = self._bytes > SOFT_BYTES
         exact = {roles[r] for r in EXACT_ROLES if r in roles}
         for eid, st in states.items():
-            gap = SLOW_GAP_S if slow else 0 if eid in exact else MIN_GAP_S
+            gap = SLOW_GAP_S if slow else MIN_GAP_S
             if st is None:
                 continue
             value = {"state": _plain(st.get("state")), "attributes": _plain(st.get("attributes") or {})}
             norm = _norm(value)
             if norm == self._last.get(eid):
                 continue
+            if eid in exact and not slow and _norm(value["attributes"]) != self._attrs_of(eid):
+                gap = 0
             last_at = self._at.get(eid)
             if not full and last_at is not None and (now - last_at).total_seconds() < gap:
                 continue
