@@ -63,6 +63,27 @@ Round 2 (running): a settle time while the inputs disagree (`SETTLE_S`), the exi
 `price_churn_hold_s`, the switch budget with its total draining instead of resetting and the plan's paid moves allowed,
 and a switch cost of 3p as a first stand-in for preferring the steadiest of near-equal plans.
 
+### The slot price: one price from the smart slots (the owner's idea, 4 Dec 2026)
+
+The smart-slot sensor changes first and the price sensors follow. Treating them as two signals that must agree is a
+race. Instead:
+
+* PowerEngine works out its own import price, now and ahead, from the slot list (planned and started, not bump), the
+  tariff's off-peak hours and its two rates. The engine's live price and its forecast both come from it, so they cannot
+  disagree. It lives in the tariff adapter and is published for the screen and the records.
+* The supplier's price sensor checks it. A difference lasting more than 2 minutes is reported, kept in the record of
+  untrusted periods, and the supplier's price is used until they agree again. Billing figures remain the check on both.
+* A slot list that empties while slots had over 10 minutes to run is not believed at once: it waits for another poll.
+
+Measured on live history, 6 Oct to 4 Dec (58.9 days), slot price (off-peak 23:00 to 06:00) against `current_rate`:
+they differ 0.47% of the time, in 682 episodes; 677 end within 60 s to 2 min, 4 last longer (at most about 4 min);
+in 675 the price sensor came round to the slot price. 65 episodes held two or more live mode changes (70 beyond the
+first, of 1961). The slot list emptied with over 10 minutes to run 36 times: back within 4 minutes 11, 13 minutes 15;
+13 of those 15 followed the car connecting by under 4 minutes.
+
+Next: build it in the simulator and compare money and changes. The replay's inputs are saved at most once in five
+minutes, so the test needs the exact timings from the recorder history.
+
 ## 4. How a change is judged
 
 On the same stored days, against engine v2 with the same settings:
