@@ -57,7 +57,7 @@ trust the other column. Days with mixed control (switched during the day) are co
 
 ### 2.2 Forecast snapshots (work package A)
 
-`pe_core/fcsnap.py`, stored in `<costs dir>/snapshots/YYYY-MM-DD.json` (local day), kept 14 days (pruned at the nightly run).
+`pe_core/fcsnap.py`, stored in `<costs dir>/snapshots/YYYY-MM-DD.json` (local day), kept 5 years since 0.9.246, 14 days before (pruned at the nightly run).
 
 - **What:** the raw HA state and attributes of every mapped role an adapter reads **future** information from: the forecast
   adapter's entities (solar forecast today/tomorrow), the tariff's rates (`import_rate_now`, `import_rates_today`,

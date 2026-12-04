@@ -24,7 +24,7 @@ you know it worked before moving on.
 > Keep this guide current: any release that adds or changes a setup step
 > updates this file in the same pull request.
 
-**Version this guide matches:** 0.9.245 (beta; Passive by default, Active available)
+**Version this guide matches:** 0.9.246 (beta; Passive by default, Active available)
 
 ---
 
@@ -90,7 +90,7 @@ showing the demo; click **Exit demo** first, or expect the simulated home's valu
 **Check the log** (*Settings → System → Logs*, search for `powerengine`). Before any configuration it says:
 
 ```
-PowerEngine 0.9.245 starting
+PowerEngine 0.9.246 starting
 No config.yaml found (...); running unconfigured.
 Inputs: unconfigured; mode unconfigured (...)
 ```
@@ -220,7 +220,7 @@ All in `/homeassistant/powerengine/` (outside the app folder, so updates never t
 | `config.yaml` (+ `.bak-<date>`) | Your configuration and backups |
 | `dashboard.yaml` | The managed dashboard (rewritten on update) |
 | `demo.json`, `demo_off`, `demo/` | The demo: the day chosen, a note that you left it (so it does not start by itself), and its own throw-away settings. Only present before PowerEngine is set up |
-| `costs/` | Half-hour energy and cost records (about 20 KB a day, kept 5 years: about 125 MB when full), plan snapshots (hourly ones for 60 days), smart-charge slot and request history |
+| `costs/` | Half-hour energy and cost records (about 20 KB a day, kept 5 years: about 125 MB when full), plan snapshots (hourly ones for 60 days), a daily record of the forecasts as they were (about 1 MB a day, kept 5 years: about 2 GB when full), smart-charge slot and request history |
 | `load_history.json` | PowerEngine's own house-load record |
 | `inverter_writes.json`, `notifications.json`, `ui.json` | Write counts, sent notifications, dashboard defaults |
 | `simulator/` | Tariff list, cached tariff rates and per-day Simulator results (a few MB after a year) |

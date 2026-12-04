@@ -256,12 +256,20 @@ def test_a_failed_write_raises_and_leaves_the_file_whole(tmp_path, monkeypatch):
     assert not list(tmp_path.glob("*.tmp"))
 
 
-def test_prune_keeps_fourteen_days_and_summary_counts(tmp_path):
+def test_summary_opens_only_the_latest_days(tmp_path):
+    for d in range(1, 21):
+        (tmp_path / f"2026-09-{d:02d}.json").write_text(json.dumps({"entries": [1, 2]}))
+    s = fcsnap.summary(str(tmp_path))
+    assert s["days_kept"] == 20 and len(s["days"]) == 14 and s["days"][0]["day"] == "2026-09-07"
+    assert s["entries"] == 28 and s["bytes"] > s["days"][0]["bytes"] * 19
+
+
+def test_prune_keeps_five_years_and_summary_counts(tmp_path):
     w = fcsnap.SnapshotWriter(str(tmp_path), LON)
     for d in range(1, 8):
-        (tmp_path / f"2026-09-{d:02d}.json").write_text(json.dumps({"entries": [1, 2]}))
+        (tmp_path / f"2021-09-{d:02d}.json").write_text(json.dumps({"entries": [1, 2]}))
     (tmp_path / "2026-10-06.json").write_text(json.dumps({"entries": [1]}))
-    assert w.prune(date(2026, 10, 7)) == 7                           # 2026-09-23 and older would go; all of Sept 1-7
+    assert w.prune(date(2026, 10, 7)) == 7                           # more than 1827 days old: all of Sept 2021
     assert sorted(os.listdir(tmp_path)) == ["2026-10-06.json"]
     s = fcsnap.summary(str(tmp_path))
     assert s["days_kept"] == 1 and s["entries"] == 1 and s["bytes"] > 0
