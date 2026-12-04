@@ -26,7 +26,8 @@ import os
 from datetime import date, datetime, timedelta, timezone
 
 VERSION = 1
-KEEP_DAYS = 14
+KEEP_DAYS = 1827             # five years, about 1 MB a day (14 days until 0.9.246)
+SUMMARY_DAYS = 14            # the days the diagnostics export opens and lists
 MIN_GAP_S = 300                  # one entry per entity per 5 minutes
 # A real day is about 1 to 1.5 MB (6 Oct, from the owner's export: 470 KB by 06:46, the EDF dispatch list is 13 KB and
 # changes ~40 times a day, each Solcast entity 12 KB). 800 KB / 1 MB (the first build) would have cut the evening off.
@@ -141,22 +142,24 @@ def _read_json(path: str, default):
 
 
 def summary(folder: str) -> dict:
-    """For the diagnostics export: days kept, entries and bytes (no entity ids, no values)."""
-    days = []
+    """For the diagnostics export: days kept and their bytes, and the last SUMMARY_DAYS with their entries (no entity
+    ids, no values). Only those days are opened: years of files are too much to read."""
+    days, total = [], 0
     try:
         names = sorted(n for n in os.listdir(folder) if n[:4].isdigit() and n.endswith(".json"))
     except OSError:
         names = []
-    for n in names:
+    for i, n in enumerate(names):
         path = os.path.join(folder, n)
-        data = _read_json(path, {})
         try:
             size = os.path.getsize(path)
         except OSError:
             size = 0
-        days.append({"day": n[:-5], "entries": len(data.get("entries", [])), "bytes": size})
-    return {"days_kept": len(days), "entries": sum(d["entries"] for d in days),
-            "bytes": sum(d["bytes"] for d in days), "days": days[-KEEP_DAYS:]}
+        total += size
+        if i >= len(names) - SUMMARY_DAYS:
+            data = _read_json(path, {})
+            days.append({"day": n[:-5], "entries": len(data.get("entries", [])), "bytes": size})
+    return {"days_kept": len(names), "entries": sum(d["entries"] for d in days), "bytes": total, "days": days}
 
 
 # ---- the writer ----------------------------------------
