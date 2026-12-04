@@ -107,6 +107,25 @@ returns followed the car connecting; that was a counting error: 2 of 15 did, 13 
 Next: build it in the simulator and compare money and changes. The replay's inputs are saved at most once in five
 minutes, so the test needs the exact timings from the recorder history.
 
+### Rounds 3 and 4: exact timings (4 Dec 2026)
+
+The same 23 days with the price and slot sensors at the recorder's own moments. Engine v2 there: £38.68 profit, 672
+mode changes, 48 flip-flops (65 with the five-minute records, which overstated the problem). Money is the change against
+v2, negative better; "less best two" is the money without the two best days.
+
+| Variant | Money | Early | Later | Less best two | Mode changes | Flip-flops |
+|---|---|---|---|---|---|---|
+| Slot price | -£0.33 | -0.33 | 0.00 | -0.10 | 652 | 54 |
+| Slot price, switch cost 3p | -£0.62 | -0.49 | -0.13 | -0.16 | 594 | 55 |
+| Switch cost 3p | -£0.07 | +0.04 | -0.10 | +0.23 | 628 | 49 |
+| Switch cost 4p | +£0.45 | +0.21 | +0.24 | +0.93 | 557 | 31 |
+| Slot price, switch cost 4p | +£0.55 | +0.32 | +0.23 | +0.91 | 546 | 41 |
+| Slot price, churn hold | +£0.19 | +0.07 | +0.12 | +0.50 | 648 | 49 |
+
+The money gain comes with the slot price but is thin and rests largely on a few days. A 4p switch cost is clearly calmer
+for about 2p a day: a candidate for a calm profile, not a free improvement. To do: why the slot price raises flip-flops;
+asking again when slots vanish; judge on days not yet seen.
+
 ## 4. How a change is judged
 
 On the same stored days, against engine v2 with the same settings:
