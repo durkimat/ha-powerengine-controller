@@ -744,16 +744,26 @@ def _stretch_ends(segs: list[_Seg]) -> list[int]:
     return ends
 
 
+# Experiment (docs/plans/engine-v3.md): among choices that cost the same to within this many pence, over everything to
+# come, the plan keeps the mode it is in. 0 is off.
+TIE_P = 0.0
+
+
 def _dp_choice(S: _Seg, e: float, imp_p: float, vk_next: dict, prev: str | None) -> tuple[str, float]:
     """The mode (and the share of the segment it runs) the programme itself chooses at level e, coming from the mode
     `prev`: the same candidates and the same cost of a change as the backward pass, so the expected timeline is the
     policy the values were worked out for, not a second rule laid over the curve."""
     prev_kind = KIND[prev] if prev else NONE_K
     best, pick = math.inf, (SELF_USE, 1.0)
+    stay, same = math.inf, None
     for g, mode, f in _candidates(S, e, S.scen, imp_p, vk_next):
         g += switch_cost(prev_kind, KIND[mode], S.sw)
         if g < best - EPS:
             best, pick = g, (mode, f)
+        if mode == prev and g < stay - EPS:
+            stay, same = g, (mode, f)
+    if TIE_P > 0 and same is not None and stay - best <= TIE_P:     # as good as makes no difference: carry on
+        return same
     return pick
 
 
