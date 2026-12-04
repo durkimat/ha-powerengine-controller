@@ -51,6 +51,11 @@ DEADLINE_GRACE_MIN = 10            # how long a run may pass its expected end be
 # followed only once staying put has cost this many pence, added up while the wish lasts. 0 is off (engine v2 as it is).
 SWITCH_BUDGET_P = 0.0
 BUDGET_STEP_MAX_S = 120            # a gap longer than this between steps counts as this much
+BUDGET_DRAIN_S = 600               # while the wish is gone, what had added up drains away over this long
+BUDGET_PAID_P_H = -1.0             # staying better by this much an hour, yet the plan moves: it has its reason
+# Experiment: while the smart slots or the live price have just changed and the plan has not caught up, keep the mode
+# running for up to this long, rather than act on inputs that disagree. 0 is off.
+SETTLE_S = 0
 
 
 @dataclass
@@ -117,6 +122,8 @@ class Executor:
         self._tz = None
         self.regret_p = 0.0                                          # what staying put has cost since the wish began
         self._regret_at: float | None = None
+        self._slots_at: float | None = None                          # when the smart slots last changed
+        self._unplanned_at: float | None = None                      # since when the live price and the plan disagree
         self._ended = False                                          # this step's run reached its level
         self.last_decision: v1d.Decision | None = None
 
@@ -135,6 +142,8 @@ class Executor:
         if self.sun_spare is None:
             self.sun_spare = obs.net_load_kw is not None and obs.net_load_kw < 0
 
+        if any(e.kind == "slots_changed" for e in events):
+            self._slots_at = now.timestamp()
         pick = self._pick_now(now, obs, lim, ln, vr, level, facts)
         cur = self.mode
         changed = cur != pick.mode
@@ -188,7 +197,9 @@ class Executor:
             return _Pick(SELF_USE, "no_lines", "The live comparison could not be made: the battery stays on self-use",
                          forced=True)
         mode, target = self._follow(now, lim, vr, ln, level, facts)
-        if SWITCH_BUDGET_P > 0:
+        if SETTLE_S > 0 and self._unsettled(now, vr, ln) and self._can_keep(lim, level, mode):
+            mode, target = self.mode, self.target_soc if self.mode in (CHARGE, EXPORT) else None
+        elif SWITCH_BUDGET_P > 0:
             mode, target = self._worth_it(now, lim, vr, ln, level, facts, mode, target)
         pick = self._pick_for(mode, lim, ln, target)
         seg = next((g for g in vr.forecast.segments if g.start <= now < g.end), None)
@@ -249,31 +260,54 @@ class Executor:
             self.dec = {"key": key, **(nd or {**d, **idle}), "seg": seg_ts, "used": d["used"] + 1, "reached": False}
         return self._fallback(lim, self.dec["rest"]), None
 
+    def _unsettled(self, now: datetime, vr: ValueResult, ln: Lines) -> bool:
+        """The inputs have only just changed and may not agree yet: the smart slots moved, or the live price is not the
+        one the plan was worked out with, within the last SETTLE_S."""
+        ts = now.timestamp()
+        seg = next((g for g in vr.forecast.segments if g.start <= now < g.end), None)
+        if seg is not None and not seg.free and price_unplanned(seg, ln.import_p):
+            self._unplanned_at = self._unplanned_at or ts
+        else:
+            self._unplanned_at = None
+        return any(t is not None and ts - t < SETTLE_S for t in (self._slots_at, self._unplanned_at))
+
+    def _can_keep(self, lim: Limits, level: float, mode: str) -> bool:
+        """The mode running could carry on instead of `mode`: the rules allow it, and it has not got where it was
+        going. A mode a forced pick began is not kept."""
+        cur = self.mode
+        if cur not in (SELF_USE, HOLD, CHARGE, EXPORT) or cur not in lim.allowed or mode == cur or self._ended:
+            return False
+        if cur == CHARGE:
+            goal = lim.ceiling_soc if self.target_soc is None else min(self.target_soc, lim.ceiling_soc)
+            return level < goal - LEVEL_EPS
+        if cur == EXPORT:
+            goal = lim.floor_soc if self.target_soc is None else max(self.target_soc, lim.floor_soc)
+            return level > goal + LEVEL_EPS
+        return True
+
     def _worth_it(self, now: datetime, lim: Limits, vr: ValueResult, ln: Lines, level: float, facts: BatteryFacts,
                   mode: str, target: float | None) -> tuple[str, float | None]:
-        """The plan wants `mode`: stay in the mode running until that has cost `SWITCH_BUDGET_P`. Never holds on to a
-        mode the rules don't allow, a charge or sale that has got where it was going, or one a forced pick began."""
-        ts, cur = now.timestamp(), self.mode
-        last, self._regret_at = self._regret_at, None
-        keepable = cur in (SELF_USE, HOLD, CHARGE, EXPORT) and cur in lim.allowed and mode != cur and not self._ended
-        if keepable and cur in (CHARGE, EXPORT):
-            goal = self.target_soc
-            if cur == CHARGE:
-                keepable = level < (lim.ceiling_soc if goal is None else min(goal, lim.ceiling_soc)) - LEVEL_EPS
-            else:
-                keepable = level > (lim.floor_soc if goal is None else max(goal, lim.floor_soc)) + LEVEL_EPS
-        costs = mode_costs(vr, now, level, lim, facts, self.s, ln.import_p, ln.export_p) if keepable else None
-        if costs is None or cur not in costs[0] or mode not in costs[0] or costs[1] <= 0:
+        """The plan wants `mode`: stay in the mode running until that has cost `SWITCH_BUDGET_P`. What has added up
+        drains while the wish is gone, rather than being forgotten. A change the plan makes though its own costs say
+        staying is clearly better (an early charge against a slot being withdrawn) is its choice, and is made."""
+        ts = now.timestamp()
+        last, self._regret_at = self._regret_at, ts
+        step = 0.0 if last is None else min(ts - last, BUDGET_STEP_MAX_S)
+        costs = mode_costs(vr, now, level, lim, facts, self.s, ln.import_p, ln.export_p) \
+            if self._can_keep(lim, level, mode) else None
+        if costs is None or self.mode not in costs[0] or mode not in costs[0] or costs[1] <= 0:
+            drained = max(0.0, self.regret_p - SWITCH_BUDGET_P * step / BUDGET_DRAIN_S)
+            self.regret_p = drained if mode == self.mode else 0.0
+            return mode, target
+        rate = (costs[0][self.mode] - costs[0][mode]) / costs[1]         # pence an hour; below zero: staying is better
+        if rate < BUDGET_PAID_P_H:
             self.regret_p = 0.0
             return mode, target
-        rate = (costs[0][cur] - costs[0][mode]) / costs[1]              # pence an hour; below zero: staying is better
-        step = 0.0 if last is None else min(ts - last, BUDGET_STEP_MAX_S)
-        self.regret_p = max(0.0, self.regret_p + rate * step / 3600)
-        self._regret_at = ts
+        self.regret_p += max(0.0, rate) * step / 3600
         if self.regret_p >= SWITCH_BUDGET_P:
-            self.regret_p, self._regret_at = 0.0, None
+            self.regret_p = 0.0
             return mode, target
-        return cur, self.target_soc if cur in (CHARGE, EXPORT) else None
+        return self.mode, self.target_soc if self.mode in (CHARGE, EXPORT) else None
 
     @staticmethod
     def _fallback(lim: Limits, want: str | None = None) -> str:
