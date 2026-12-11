@@ -31,6 +31,7 @@ from pe_core import (
     failsafe,
     fcsnap,
     forecastlog,
+    frozen,
     gridcheck,
     hapackage,
     inuse,
@@ -570,6 +571,38 @@ class Engine:
             return kept[1]
         return st
 
+    FROZEN_ROLES = ("house_load_power", "grid_power", "battery_power", "battery_charge_power",
+                    "battery_discharge_power", "solar_power")
+
+    def _check_frozen(self, checks):
+        """Readings that have stopped changing (see pe_core/frozen.py) count as stale, so control stops, and says so,
+        instead of carrying on with the last numbers the inverter link gave."""
+        if self._demo:                                   # the demo world's readings are made up and hold still
+            return
+        watch = self.__dict__.setdefault("_frozen_watch", frozen.FrozenWatch())
+        readings = {}
+        for role in self.FROZEN_ROLES:
+            spec = self.cfg.inputs.get(role)
+            if not spec or "entity" not in spec or checks.get(role, ("", ""))[0] != OK:
+                continue
+            state = self._state_all(spec["entity"])
+            try:
+                readings[role] = float((state or {}).get("state"))
+            except (TypeError, ValueError):
+                readings[role] = None
+        frozen_for = watch.observe(datetime.now(timezone.utc), readings)
+        if frozen_for:
+            mins = int(max(frozen_for.values()).total_seconds() // 60)
+            for role in frozen_for:
+                checks[role] = ("stale", f"No change for {mins} min: the inverter's readings look frozen")
+            if not getattr(self, "_frozen_told", False):
+                self._frozen_told = True
+                self.log(f"The inverter's readings have not changed for {mins} minutes; treating them as stale "
+                         "(the link to the inverter looks lost)", level="WARNING")
+        elif getattr(self, "_frozen_told", False):
+            self._frozen_told = False
+            self.log("The inverter's readings are changing again")
+
     def _winding_down(self):
         """Has the integration asked this engine to stop (Home Assistant is shutting down, or an update)? Then no
         more readings, plans or writes: they would only fail against a Home Assistant that is going away."""
@@ -602,6 +635,7 @@ class Engine:
                     checks[role.key] = (OK, use["text"])        # what the plan really uses, not just what was typed
             if uses_battery_pair(self.cfg) and "battery_power" in self.cfg.inputs:
                 checks["battery_power"] = (OK, "Not used: the charging and discharging sensors are mapped")
+            self._check_frozen(checks)
         missing = blocking(checks, required)
         self._missing_why = "; ".join(f"{k}: {checks[k][1]}" + (f" ({self.cfg.inputs[k]['entity']})"
                                       if k in self.cfg.inputs and "entity" in self.cfg.inputs[k] else "")
