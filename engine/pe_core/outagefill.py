@@ -67,3 +67,17 @@ def synthesize(start: datetime, end: datetime, grid_w: Callable[[datetime], floa
         power.append((t, round(b, 1)))
         house.append((t, round(max(0.0, g[i] + b), 1)))
     return {"battery_soc": soc_out, "battery_power": power, "house_load_power": house}
+
+
+def blank_stale(rows: list[tuple[datetime, float | None]], end: datetime, min_gap: timedelta = MIN_GAP
+                ) -> list[tuple[datetime, float | None]]:
+    """History samples (time, value) of a live inverter reading with each spell of hours without a change turned into a
+    gap (a None sample just after the last real change), so a frozen value is never learned as the house's load."""
+    real = [t for t, v in rows if v is not None]
+    if not real:
+        return rows
+    out, seen = list(rows), set(real)
+    for a, _b in stale_gaps(real, min(real), end, min_gap):
+        if a in seen:                                       # starts at a real change, not at the window's edge
+            out.append((a + STEP, None))
+    return sorted(out, key=lambda x: x[0])

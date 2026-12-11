@@ -1740,6 +1740,8 @@ class Engine:
             self.host.call_later(self._learn_load_day, 1)
             return
         house_rows, car_rows = job["rows"]["house"], job["rows"]["car"]
+        house_rows = outagefill.blank_stale(house_rows, job["now"])          # a frozen inverter link is not a load
+        job["rows"]["grid"] = outagefill.blank_stale(job["rows"].get("grid") or [], job["now"])
         self._hist_means = house_only_means(house_rows, car_rows, job["now"],
                                             bool(self.cfg.system.get("house_load_includes_ev", True)))
         self._hist_fixed = set()
@@ -4455,7 +4457,7 @@ class Engine:
             if region and self._sim_store.catalogue.get("region") != region:     # tariff codes are per region
                 self._sim_store.catalogue.update({"region": region, "products": [], "fetched": None})
             cb = self.costbook
-            self._sim_job = sim_run(self._sim_store, cb.recorded_days()[-SIM_DAYS:],     # a year and a bit, as before
+            self._sim_job = sim_run(self._sim_store, cb.trusted_days()[-SIM_DAYS:],     # a year and a bit, as before
                                     lambda d: cb.day_records(datetime.fromisoformat(d).date()),
                                     self._params(), self.tz or timezone.utc, datetime.now(timezone.utc),
                                     float(self.cfg.safety.get("ev_charger_kw", 7.4)),
@@ -4604,7 +4606,7 @@ class Engine:
             self._lowwrite_study = study
             cb = self.costbook
             p = self._params()
-            summary = study.run(cb.recorded_days(), lambda d: cb.day_records(datetime.fromisoformat(d).date()), p,
+            summary = study.run(cb.trusted_days(), lambda d: cb.day_records(datetime.fromisoformat(d).date()), p,
                                 float(self.cfg.safety.get("window_switch_cost_p", 5.0)), self.tz or timezone.utc,
                                 datetime.now(timezone.utc), limit=LOWWRITE_SLICE)
             self._lowwrite_publish()
