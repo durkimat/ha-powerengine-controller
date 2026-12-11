@@ -116,7 +116,7 @@ class CostBook:
     def add(self, hh: HalfHour, r: Readings, *, capacity: float, eff: float, floor_soc: float, max_kw: float,
             includes_ev: bool, axle_value: float = 1.0, grid_event_plus_export: bool = True,
             keep_existing: bool = False, engine: str | None = None, live: bool | None = None,
-            profile: str | None = None) -> dict | None:
+            profile: str | None = None, est: str | None = None) -> dict | None:
         """Value a completed half-hour and store it. Returns the stored record, or None if it can't be valued.
 
         keep_existing: don't replace a half-hour already fully recorded (a backfill never overwrites a full live
@@ -149,6 +149,8 @@ class CostBook:
                                  and (x.get("seconds") or 0) >= 0.8 * 1800 for x in records):
             return None                     # a full live half-hour wins; a partial one (restart) is replaced
         rec["source"] = "history" if keep_existing else "live"
+        if est:
+            rec["est"] = est                  # built from the grid meter alone while the inverter link was down
         records = sorted([x for x in records if x.get("start") != rec["start"]] + [rec], key=lambda x: x["start"])
         _write_json(self._day_path(day), records)
         self._note_event(rec)

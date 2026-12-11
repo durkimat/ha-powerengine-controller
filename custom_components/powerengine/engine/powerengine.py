@@ -35,6 +35,7 @@ from pe_core import (
     gridcheck,
     hapackage,
     inuse,
+    outagefill,
     ramcontrol,
     rctest,
     releases,
@@ -136,6 +137,7 @@ from pe_core.modes import ACTIVE, GUARDS, PAUSED, UNVERIFIED, effective_mode, gu
 from pe_core.names import N, build_names, default_names, fill, neutral_names, set_current
 from pe_core.notify import Notifier, axle_message, daily_message, free_message, health_message, input_message
 from pe_core.optimiser import compare, optimise
+from pe_core.parsing import _num, _power_w
 from pe_core.planner import make_plan, params_from, plan_entity_states, slot_certainty_rows
 from pe_core.readings import read
 from pe_core.replay import Timeline, flow_id, history_entities, replay
@@ -1554,12 +1556,14 @@ class Engine:
                     self.log(f"Cost backfill: couldn't read {eid} for {day:%d %b} ({err!r})", level="WARNING")
         rec, kw, added = Recorder(), self._cost_params(), 0
         last = None
+        spells = self._outage_spells(day, start, end, timelines)
         try:
             stop = min(end + timedelta(seconds=30), datetime.now(timezone.utc) - timedelta(minutes=1))
             for r in replay(self.cfg, timelines, start, stop):
                 hh = rec.add(r)
                 last = r
-                if hh is not None and self.costbook.add(hh, r, keep_existing=True, **kw):
+                est = "outage" if hh is not None and any(a <= hh.start < b for a, b in spells) else None
+                if hh is not None and self.costbook.add(hh, r, keep_existing=True, est=est, **kw):
                     added += 1
         except Exception as err:
             job["errors"] += 1
@@ -1568,6 +1572,79 @@ class Engine:
         if last is not None:
             self.log(f"Cost backfill: {day:%a %d %b}: {added} half-hours from history")
         self.host.call_later(self._backfill_day, 1)
+
+    def _outage_spells(self, day, start, end, timelines):
+        """Spells of this day when the inverter link was down (its house load did not change for hours while the check
+        meter kept reporting): replace the inverter's frozen battery, house and solar readings in `timelines` with a
+        Self-Use estimate built from the grid meter (pe_core/outagefill.py), and return the spells. Only for a day
+        less than half recorded, so a normal backfill never pays for the longer history this reads."""
+        try:
+            if self.costbook is None or self.cfg is None or day >= self._today():
+                return []
+            done = sum(x.get("seconds") or 0.0 for x in self.costbook.day_records(day))
+            roles = self.cfg.inputs
+            house, soc, ref = (roles.get(k, {}).get("entity") for k in
+                               ("house_load_power", "battery_soc", "grid_power_reference"))
+            if done >= 0.5 * 86400 or not (house and soc and ref) or ref not in timelines:
+                return []
+            wide0, wide1 = start - timedelta(days=3), min(end + timedelta(days=3), datetime.now(timezone.utc))
+            hl = Timeline(self._history(house, wide0, wide1))
+            changes = [t for t, v, _ in hl.points if v not in ("unavailable", "unknown", None)]
+            spells = [(max(a, start), min(b, end)) for a, b in outagefill.stale_gaps(changes, wide0, wide1)
+                      if a < end and b > start]
+            if not spells:
+                return []
+            sl = Timeline(self._history(soc, wide0, wide1))
+            ref_spec = roles["grid_power_reference"]
+            profile = self._house_profile_w()
+            capacity = float(self._cost_params()["capacity"])
+            for a, b in spells:
+                full = next(((x, y) for x, y in outagefill.stale_gaps(changes, wide0, wide1) if x <= a and y >= b))
+                s0 = _num((sl.at(full[0]) or {}).get("state"))
+                s1 = _num((sl.at(full[1] + timedelta(minutes=5)) or {}).get("state"))
+                if s0 is None or s1 is None:
+                    self.log(f"Outage on {day:%d %b}: no battery level at its ends; not filled", level="WARNING")
+                    return []
+
+                def grid_w(t):
+                    return _power_w(timelines[ref].at(t), bool(ref_spec.get("invert")))
+
+                def shape_w(t):
+                    local = t.astimezone(self.tz) if self.tz else t
+                    return profile.get(local.hour * 2 + local.minute // 30, 1000.0)
+
+                synth = outagefill.synthesize(full[0], full[1], grid_w, shape_w, s0, s1, capacity)
+                for role, points in synth.items():
+                    spec = roles.get(role) or {}
+                    if "entity" in spec:
+                        rows = [{"last_changed": t.isoformat(), "state": str(v)} for t, v in points]
+                        old = timelines.get(spec["entity"]) or Timeline([])
+                        timelines[spec["entity"]] = Timeline(rows, old.attrs)
+                for plant in self.cfg.solar_plants:
+                    eid = (plant.power or {}).get("entity")
+                    if plant.enabled and eid:
+                        timelines[eid] = Timeline([{"last_changed": full[0].isoformat(), "state": "0"}],
+                                                  (timelines.get(eid) or Timeline([])).attrs)
+                self.log(f"Outage on {day:%d %b}: the inverter link was down {full[0]:%d %b %H:%M} to "
+                         f"{full[1]:%d %b %H:%M}; filled from the check meter, assuming Self-Use (marked estimated)",
+                         level="WARNING")
+            return spells
+        except Exception as err:
+            self.log(f"Outage fill failed for {day:%d %b}: {err!r}", level="WARNING")
+            return []
+
+    def _house_profile_w(self):
+        """Typical house load (W) for each half-hour of the day (0..47), the median over the last recorded days."""
+        by = {}
+        today = self._today()
+        for i in range(1, 15):
+            for rec in self.costbook.day_records(today - timedelta(days=i)):
+                if rec.get("est") or (rec.get("seconds") or 0) < 1500:
+                    continue
+                start = datetime.fromisoformat(rec["start"])
+                start = start.astimezone(self.tz) if self.tz else start
+                by.setdefault(start.hour * 2 + start.minute // 30, []).append(rec["house"] * 2000.0)
+        return {k: sorted(v)[len(v) // 2] for k, v in by.items()}
 
     def _refresh_months(self, prune=False):
         if self.costbook is None:
