@@ -23,7 +23,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any
 
-from .. import clock, ramcontrol
+from .. import clock, ramcontrol, standing
 from ..control import KINDS, SELF_USE_MODE, Write, desired, window_end, writes_needed
 from ..control import release as _rolling_release
 from ..decide import Decision
@@ -276,6 +276,23 @@ class DefinedInverter:
         want = {k: 0 for k in entities if "#" in k and skip not in k}
         want[STORAGE_MODE] = self._self_use()
         return _slot_writes_for(want, have, self.button_role)
+
+    def standing_writes(self, entities: dict, have: dict, window: set, current: float) -> list | None:
+        """The writes that leave the inverter with one standing charge window over `window` (half-hours of the day)
+        at `current` amps, everything else closed, or None when this inverter can't hold it (no spare slot, a window
+        that isn't one run)."""
+        want = standing.wanted(window, entities, current, self._self_use(), self.button_role)
+        if want is None:
+            return None
+        return _slot_writes_for(self._localise(want), have, self.button_role)
+
+    def charge_current_max(self) -> float | None:
+        """The most the inverter's timed-charge current setting accepts (the entity's own limit), if known."""
+        eid = self.role_entity("timed_charge_current")
+        try:
+            return float(self.ha.get_state(eid, attribute="max")) if eid else None
+        except (TypeError, ValueError):
+            return None
 
     # --- rolling single-window strategy ------------------------------------------------------
 

@@ -85,6 +85,7 @@ def app(monkeypatch, tmp_path, native, mode=ACTIVE, demo=False):
     s._slot_map = lambda: slots
     s._slot_keys = lambda m: inv.slot_keys(m)
     s._rc_entities = lambda: {}
+    s._standing_writes = lambda entities, have: None
     s._ha_config_dir = lambda: pe.PowerEngine._ha_config_dir(s)
     s._failsafe_calls = lambda: pe.PowerEngine._failsafe_calls(s)
     s._retire_package = lambda: pe.PowerEngine._retire_package(s)

@@ -37,6 +37,7 @@ from pe_core import (
     ramcontrol,
     rctest,
     releases,
+    standing,
     testwrite,
     v2history,
 )
@@ -88,7 +89,7 @@ from pe_core.costbook import KEEP_DAYS, MIN_MEASURE_DAYS, CostBook, cost_entity_
 from pe_core.costbook import REVALUE_DAYS as SIM_DAYS
 from pe_core.costs import METHOD_VERSION, waterfall
 from pe_core.dashboard import energy_flow_card, sync_dashboard
-from pe_core.decide import cheap_limit, decide, pre_axle_reserve
+from pe_core.decide import HOLD, SELF_USE, cheap_limit, decide, pre_axle_reserve
 from pe_core.demo.gate import DemoGate
 from pe_core.demo.pack import load_pack as load_demo_pack
 from pe_core.demo.world import DemoWorld
@@ -3129,7 +3130,10 @@ class Engine:
         try:
             ram, rc, now = self._ram(), self._rc_entities(), r.now
             p = self._control_params(r)
-            want = self._inverter().ram_command(decision.action, decision.power_w, p.max_charge_kw * 1000,
+            action = decision.action
+            if action == SELF_USE and self._standing_idle_hold(now.astimezone(self.tz) if self.tz else now):
+                action = HOLD                        # else the window would charge
+            want = self._inverter().ram_command(action, decision.power_w, p.max_charge_kw * 1000,
                                                 p.max_discharge_kw * 1000,
                                                 float(self.cfg.safety.get("ram_max_power_w", 5000)))
             limits = self._bms_limits(r, p.max_charge_kw * 1000)
@@ -3141,10 +3145,13 @@ class Engine:
                 self._ram_forget()                             # the test drives remote control itself
             elif active and not getattr(self, "_halted", False):
                 if not getattr(self, "_ram_was_on", False):     # taking over: close the timed windows once
-                    self.log("RAM remote control takes over: timed windows closed, then left alone")
-                    self._release()
+                    self.log("RAM remote control takes over: timed windows set, then left alone"
+                             if self._standing_window() else
+                             "RAM remote control takes over: timed windows closed, then left alone")
+                    self._release(hold_standing=True)
                     self._ram_was_on = True
                     self._ram_forget()
+                self._standing_keep(now)
                 refresh = timedelta(minutes=float(self.cfg.safety.get("ram_refresh_min", 1)))
                 writes, why = ram.step(now, want, refresh)
                 sending = self._ram_sending()
@@ -3836,13 +3843,63 @@ class Engine:
                                 "inputs are working again."))
         self._release()
 
-    def _release(self):
+    # --- the standing overnight charge window (a fail-safe held in the inverter) -------------------
+
+    def _standing_window(self):
+        """The overnight window the inverter should hold as a standing charge window, or None (setting off, not RAM
+        control, or no window). Only on when the owner has switched it on."""
+        if self.cfg is None or not self.cfg.features.get("standing_charge_window", False):
+            return None
+        if (self.cfg.system.get("control_method") or "timed_windows") != "ram_remote":
+            return None
+        try:
+            return set(self._overnight()) or None
+        except Exception:
+            return None
+
+    def _standing_writes(self, entities, have):
+        """The writes for the standing window, or None when it is off or the inverter can't hold it."""
+        window = self._standing_window()
+        if not window:
+            return None
+        inv = self._inverter()
+        top = inv.charge_current_max()
+        cur = float(top) if top else float(self.cfg.safety.get("standing_charge_current_a", 0) or 0)
+        if cur <= 0:
+            return None
+        return inv.standing_writes(entities, have, window, cur)
+
+    def _standing_idle_hold(self, now_local):
+        """True when an idle decision must be sent as Hold: inside the standing window the inverter's own mode would
+        let its charge window charge from the grid."""
+        window = self._standing_window()
+        return bool(window) and standing.in_window(now_local, window) and bool(self._slot_map())
+
+    def _standing_keep(self, now):
+        """While in control, check the standing window is still what the inverter holds (every 10 minutes) and write it
+        back if not (e.g. after a firmware reset or someone editing the windows)."""
+        if self._standing_window() is None or now < getattr(self, "_standing_check_at", now):
+            return
+        self._standing_check_at = now + timedelta(minutes=10)
+        slots = self._slot_map()
+        if not slots:
+            return
+        entities = self._slot_keys(slots)
+        writes = self._standing_writes(entities, self._inverter().read(entities))
+        if writes:
+            self.log("The standing overnight charge window is not as it should be; writing it again")
+            self._write_why = "standing overnight charge window"
+            self._execute(writes, entities)
+
+    def _release(self, hold_standing=False):
         slots = self._slot_map()
         if slots:
             try:
                 entities = self._slot_keys(slots)
                 have = self._inverter().read(entities)
-                writes = self._inverter().release_slots(entities, have)
+                writes = (self._standing_writes(entities, have) if hold_standing else None)
+                if writes is None:
+                    writes = self._inverter().release_slots(entities, have)
                 if writes:
                     self._write_why = "return to Self-Use"
                     self._execute(writes, entities)
@@ -4754,7 +4811,8 @@ class Engine:
         slots = self._slot_map()
         if slots:
             entities = self._slot_keys(slots)
-            calls += failsafe.calls_for(inverter.release_slots(entities, {}), entities, inverter)
+            writes = self._standing_writes(entities, {}) or inverter.release_slots(entities, {})
+            calls += failsafe.calls_for(writes, entities, inverter)
         else:
             want = inverter.release_rolling()
             entities, missing = self._control_entities(want)
