@@ -189,6 +189,7 @@ STARTUP_GRACE = timedelta(minutes=5)  # after a start, inputs from other integra
 REPLAN_SECONDS = 300
 HISTORY_DAYS = 14
 BACKFILL_DAYS = 14
+STANDING_TRIES = 2                 # writes of the fail-safe window that don't stick before giving up
 RECHECK_SECONDS = 300
 BUTTON_DELAY_S = 3                # apply the inverter's window times this long after writing them (see _press_buttons)
 HALT_RETRY_MIN = (5, 10, 20, 40, 60)   # control stopped (writes not confirmed): wait this long, then try again
@@ -1577,7 +1578,7 @@ class Engine:
         """Spells of this day when the inverter link was down (its house load did not change for hours while the check
         meter kept reporting): replace the inverter's frozen battery, house and solar readings in `timelines` with a
         Self-Use estimate built from the grid meter (pe_core/outagefill.py), and return the spells. Only for a day
-        less than half recorded, so a normal backfill never pays for the longer history this reads."""
+        with a tenth or more missing, so a full day never pays for the longer history this reads."""
         try:
             if self.costbook is None or self.cfg is None or day >= self._today():
                 return []
@@ -1585,7 +1586,7 @@ class Engine:
             roles = self.cfg.inputs
             house, soc, ref = (roles.get(k, {}).get("entity") for k in
                                ("house_load_power", "battery_soc", "grid_power_reference"))
-            if done >= 0.5 * 86400 or not (house and soc and ref) or ref not in timelines:
+            if done >= 0.9 * 86400 or not (house and soc and ref) or ref not in timelines:
                 return []
             wide0, wide1 = start - timedelta(days=3), min(end + timedelta(days=3), datetime.now(timezone.utc))
             hl = Timeline(self._history(house, wide0, wide1))
@@ -1617,14 +1618,15 @@ class Engine:
                 for role, points in synth.items():
                     spec = roles.get(role) or {}
                     if "entity" in spec:
-                        rows = [{"last_changed": t.isoformat(), "state": str(v)} for t, v in points]
                         old = timelines.get(spec["entity"]) or Timeline([])
-                        timelines[spec["entity"]] = Timeline(rows, old.attrs)
+                        rows = outagefill.history_rows(role, points, bool(spec.get("invert")))
+                        timelines[spec["entity"]] = old.spliced(full[0], full[1], rows)
                 for plant in self.cfg.solar_plants:
                     eid = (plant.power or {}).get("entity")
                     if plant.enabled and eid:
-                        timelines[eid] = Timeline([{"last_changed": full[0].isoformat(), "state": "0"}],
-                                                  (timelines.get(eid) or Timeline([])).attrs)
+                        old = timelines.get(eid) or Timeline([])
+                        timelines[eid] = old.spliced(full[0], full[1], [{"last_changed": full[0].isoformat(),
+                                                                         "state": "0"}])
                 self.log(f"Outage on {day:%d %b}: the inverter link was down {full[0]:%d %b %H:%M} to "
                          f"{full[1]:%d %b %H:%M}; filled from the check meter, assuming Self-Use (marked estimated)",
                          level="WARNING")
@@ -3976,8 +3978,12 @@ class Engine:
         if not window:
             return None
         inv = self._inverter()
+        # the battery's own maximum charge rate. Not the current setting's limit: that is only what the register holds
+        # (12 Dec 2026: 6553.5 A was written)
+        cur = float(round(self._params(conversion=False).max_charge_kw * 1000 / inv.volts))
         top = inv.charge_current_max()
-        cur = float(top) if top else float(self.cfg.safety.get("standing_charge_current_a", 0) or 0)
+        if top:
+            cur = min(cur, float(top))
         if cur <= 0:
             return None
         return inv.standing_writes(entities, have, window, cur)
@@ -3999,10 +4005,25 @@ class Engine:
             return
         entities = self._slot_keys(slots)
         writes = self._standing_writes(entities, self._inverter().read(entities))
-        if writes:
-            self.log("The standing overnight charge window is not as it should be; writing it again")
-            self._write_why = "standing overnight charge window"
-            self._execute(writes, entities)
+        if not writes:
+            self._standing_tries = 0
+            return
+        # an inverter that will not keep a setting must not be written to for ever (12 Dec 2026: the storage mode
+        # was rewritten every 10 minutes all day, each time reading back without timed charging)
+        tries = getattr(self, "_standing_tries", 0)
+        if tries >= STANDING_TRIES:
+            if tries == STANDING_TRIES:
+                self._standing_tries = tries + 1
+                what = ", ".join(sorted({w.role.split("#")[0].replace("_", " ") for w in writes}))
+                msg = (f"The inverter does not keep the overnight fail-safe charge ({what}), so it is NOT in place. "
+                       f"PowerEngine has stopped writing it. Switch the setting off, or off and on to try again.")
+                self.log(msg, level="WARNING")
+                self._notify("health", (f"standing:{what}", "PowerEngine: fail-safe charge not in place", msg))
+            return
+        self._standing_tries = tries + 1
+        self.log("The standing overnight charge window is not as it should be; writing it again")
+        self._write_why = "standing overnight charge window"
+        self._execute(writes, entities)
 
     def _release(self, hold_standing=False):
         slots = self._slot_map()
@@ -5098,6 +5119,7 @@ class Engine:
     def _reload(self):
         """Re-read config.yaml in place and republish status (no app restart)."""
         self._temps_at = None                              # cold settings may have changed: recompute soon
+        self._standing_tries = 0                           # and the fail-safe window gets a fresh go
         engine_before, choice_before = self._engine_name(), self._engine_choice()
         p_before = self._params(conversion=False) if self.cfg is not None else None
         self.cfg_error = None
