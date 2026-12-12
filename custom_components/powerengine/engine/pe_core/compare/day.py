@@ -142,6 +142,8 @@ def load_day(costs_dir: str, day: date, tz_name: str | None = None) -> DayInput:
     if why:
         raise Refused("no_snapshot", why)
     records, folded = fold_repeated_hour(read_records(costs_dir, day), tz)
+    if any(x.get("est") for x in records):
+        raise Refused("incomplete", "part of the day was estimated while the inverter link was down")
     why = day_complete(records, tz, REPLAY_MIN_COVER) if records else "no cost records for the day"
     if why:
         raise Refused("incomplete", f"records incomplete: {why}")

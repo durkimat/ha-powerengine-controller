@@ -29,3 +29,23 @@ def test_the_battery_covers_the_house_then_runs_out_and_the_grid_takes_over_and_
 def test_no_shape_or_no_fall_in_soc_gives_no_battery_flow():
     out = of.synthesize(T0, T0 + timedelta(hours=2), lambda t: 100.0, lambda t: 0.0, 50, 50, 18)
     assert all(v == 0 for _, v in out["battery_power"]) and all(v == 100.0 for _, v in out["house_load_power"])
+
+
+def test_a_frozen_spell_in_history_becomes_a_gap_so_it_is_never_learned_as_load():
+    rows = [(T0 + timedelta(minutes=m), 2000.0 + m) for m in range(0, 60, 10)]
+    rows.append((T0 + timedelta(hours=30), 2100.0))
+    out = of.blank_stale(rows, T0 + timedelta(hours=31))
+    gaps = [t for t, v in out if v is None]
+    assert gaps == [T0 + timedelta(minutes=50) + of.STEP]
+    assert [v for t, v in out if v is not None] == [v for t, v in rows]
+    assert of.blank_stale([], T0) == []
+
+
+def test_the_costbook_keeps_estimated_days_out_of_learning_and_the_trusted_days(tmp_path):
+    from datetime import date
+
+    from pe_core.costbook import CostBook
+    cb = CostBook(str(tmp_path))
+    assert cb.est_days() == set()
+    cb._note_est_day(date(2026, 12, 9))
+    assert cb.est_days() == {"2026-12-09"}

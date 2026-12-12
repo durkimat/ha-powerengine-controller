@@ -83,6 +83,23 @@ class CostBook:
     def day_records(self, day: date) -> list[dict]:
         return _read_json(self._day_path(day), [])
 
+    def _est_path(self) -> str:
+        return os.path.join(self.folder, "est_days.json")
+
+    def est_days(self) -> set[str]:
+        """ISO dates holding half-hours that were estimated (the inverter link was down): kept out of what is learned
+        and of the simulator, the tests and the savings tally, which need the inverter's own readings."""
+        return set(_read_json(self._est_path(), []))
+
+    def _note_est_day(self, day: date) -> None:
+        days = self.est_days() | {day.isoformat()}
+        _write_json(self._est_path(), sorted(days))
+
+    def trusted_days(self) -> list[str]:
+        """`recorded_days()` without the days that hold estimated half-hours."""
+        bad = self.est_days()
+        return [d for d in self.recorded_days() if d not in bad]
+
     def _save_state(self) -> None:
         _write_json(os.path.join(self.folder, "state.json"), {
             "method": METHOD_VERSION, "ledger": self.ledger.to_list(), "sim_kwh": self.sim.kwh,
@@ -151,6 +168,7 @@ class CostBook:
         rec["source"] = "history" if keep_existing else "live"
         if est:
             rec["est"] = est                  # built from the grid meter alone while the inverter link was down
+            self._note_est_day(day)
         records = sorted([x for x in records if x.get("start") != rec["start"]] + [rec], key=lambda x: x["start"])
         _write_json(self._day_path(day), records)
         self._note_event(rec)
@@ -308,7 +326,8 @@ class CostBook:
         out: list[dict] = []
         for i in range(days, 0, -1):
             d = today - timedelta(days=i)
-            out += sorted((x for x in self.day_records(d) if x.get("fv") == self.flow_id), key=lambda x: x["start"])
+            out += sorted((x for x in self.day_records(d) if x.get("fv") == self.flow_id and not x.get("est")),
+                          key=lambda x: x["start"])
         return out
 
     def measure(self, today: date, capacity: float, days: int = MEASURE_DAYS) -> dict:
@@ -327,7 +346,8 @@ class CostBook:
         halves: list[dict] = []
         for i in range(days, 0, -1):
             d = today - timedelta(days=i)
-            recs = sorted((x for x in self.day_records(d) if x.get("fv") == self.flow_id), key=lambda x: x["start"])
+            recs = sorted((x for x in self.day_records(d) if x.get("fv") == self.flow_id and not x.get("est")),
+                          key=lambda x: x["start"])
             if not recs or sum(x.get("seconds") or 0.0 for x in recs) < 0.9 * 86400:
                 continue
             n_days += 1
