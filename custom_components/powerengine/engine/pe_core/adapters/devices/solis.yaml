@@ -124,6 +124,22 @@ timed_slots:
     - timed_charge_current
     - timed_discharge_current
 
+# ---- Six slots with an on/off switch each (newer firmware, SolaX Modbus's "Solis FB00" plugin) ------------------
+# Used instead of the layout above when the slot on/off register below exists (the plugin choice in SolaX Modbus
+# decides which entities there are, so nothing needs setting here). On this layout a window only acts while its slot
+# is switched on, and each slot has its own current and target charge level. PowerEngine uses it for RAM control
+# (all slots switched off) and the standing overnight charge window (slot 1); it does not plan timed windows on it.
+# Read from the plugin's source on 12 Dec 2026; NOT YET RUN on an inverter.
+slot_switches:
+  count: 6
+  suffix: "_{n}"
+  # One number holding every slot's switch (bit 0-5: charge slots 1-6, bits 6-11: discharge slots 1-6). Written whole:
+  # the separate per-slot switch entities each rewrite it from a cached copy, so two in a row could undo each other.
+  mask: {domain: number, tail: timed_charge_discharge_on_off}
+  button: {domain: button, tail: update_charge_times}       # sends slot 1's charge times
+  soc: {domain: number, tail: timed_charge_soc}             # slot 1's target charge level
+  prefer: solis
+
 # ---- The inverter's clock: drift is measured, and a button sets it from Home Assistant's time ---------------
 clock:
   behaviour: drift_button

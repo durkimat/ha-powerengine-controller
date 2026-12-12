@@ -103,6 +103,14 @@ firmware:
 The first variant that matches wins. Its `override` is merged into the definition: mappings merge key by key, lists
 and values are replaced. The merged result is validated again, so an override can't break the file.
 
+## A second window layout: slots switched by one register
+
+A definition may add `slot_switches:` for firmware where each window has an on/off switch (Solis FB00 and later, six
+slots). It is used instead of `timed_slots` when the entity in its `mask` exists, so the choice follows the plugin picked in
+SolaX Modbus. On it PowerEngine drives RAM remote control, keeps the slots switched off, and can hold the standing
+overnight charge window in slot 1 (charge times, current, target level, then the on/off register). It does not plan timed
+windows on this layout and refuses the timed-window supervised tests. It has not yet been run on an inverter.
+
 ## Checking a new file
 
 `load_definition("<name>")` validates the file and names anything missing (`solis.yaml: missing 'ram.failsafe_min'`).

@@ -13,6 +13,8 @@ from __future__ import annotations
 
 from datetime import datetime
 
+CHARGE_SLOT_1 = 1           # the slot on/off register with only the first charge slot on
+
 
 def slot_times(window: set[int], slots: int = 1) -> list[tuple[int, int, int, int]] | None:
     """The window (half-hours of the day, one run, maybe over midnight) as one charge slot [(sh, sm, eh, em)], or None
@@ -50,3 +52,15 @@ def wanted(window: set[int], keys: dict, current: float, self_use: str,
     want["timed_charge_current"] = current
     want["storage_mode"] = self_use
     return want
+
+
+def switched_wanted(window: set[int], current: float, self_use: str, soc: float = 100.0) -> dict | None:
+    """The same for an inverter whose slots are switched on and off by one register: slot 1's charge times, current and
+    target level, and only its charge slot switched on. None when the window can't be expressed."""
+    slots = slot_times(window)
+    if slots is None:
+        return None
+    sh, sm, eh, em = slots[0]
+    return {"timed_charge_start_hour#1": sh, "timed_charge_start_minute#1": sm, "timed_charge_end_hour#1": eh,
+            "timed_charge_end_minute#1": em, "timed_charge_current#1": current, "timed_charge_soc#1": soc,
+            "storage_mode": self_use, "timed_slot_mask#1": CHARGE_SLOT_1}                    # switched on last
