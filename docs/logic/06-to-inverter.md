@@ -166,3 +166,9 @@ by the 60 A fuse)". The plan models the same limit (`grid_charge_kw`), so the li
 | Supervised test running | `_test_running` | Normal control stands aside |
 | A site/inverter change | `_site_guard` | Switch to Passive, flag a retest |
 | Attributes under 16 KB | `_publish_state` | Warning above 15,000 bytes |
+
+## Six-slot inverters
+
+Where the windows are switched on and off by one register (`slot_switches` in the inverter definition), "closing the
+windows" is writing that register to 0, the standing overnight window is slot 1 alone, and the timed-window control method
+is not available (PowerEngine says so and controls nothing). RAM remote control is unchanged.

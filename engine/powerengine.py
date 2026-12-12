@@ -1931,7 +1931,7 @@ class Engine:
             except Exception as err:
                 self.log(f"Optimiser comparison failed: {err!r}", level="WARNING")
         try:                                              # the writes the plan implies, for the plan chart
-            sm = self._slot_map() if self._control_method() != "ram_remote" else None
+            sm = self._planned_slots() if self._control_method() != "ram_remote" else None
             if sm is None and self.cfg is not None and self._control_method() == "ram_remote":
                 extra["writes_forecast"], extra["writes_forecast_24h"] = {}, 0
             if sm and self.plan is not None:
@@ -2882,7 +2882,7 @@ class Engine:
             events = self.block_model.step(r.now, decision, p.max_charge_kw * 1000, p.max_discharge_kw * 1000,
                                            block_end, self.tz)
             self.writes.would(self._today(), len(events), "would_block")
-            slots = self._slot_map()
+            slots = self._planned_slots()
             if slots and self.plan is not None:                 # the three-slot strategy on a virtual inverter
                 now_local = r.now.astimezone(self.tz) if self.tz else r.now
                 virt = getattr(self, "_virtual", None)
@@ -3101,7 +3101,9 @@ class Engine:
         if self.cfg is None:
             return None
         m, warn = self._inverter().slot_map(datetime.now(timezone.utc))
-        if warn:
+        if warn and not self._inverter().plans_windows:
+            self.log("Not all the six-slot window entities are there yet; rechecking", level="WARNING")
+        elif warn:
             n = self._inverter().slot_count
             self.log(f"Inverter windows {'2 and 3' if n == 3 else f'2 to {n}'} not found (the '_2'/'_3' entities); "
                      "using the single rolling window for now, rechecking soon", level="WARNING")
@@ -3109,6 +3111,11 @@ class Engine:
 
     def _slot_keys(self, slots):
         return self._inverter().slot_keys(slots)
+
+    def _planned_slots(self):
+        """`_slot_map()` when the plan can be driven through those windows, else None (the slot-switch layout)."""
+        slots = self._slot_map()
+        return slots if slots and self._inverter().plans_windows else None
 
     def _control(self, r, decision):
         method = self._control_method()
@@ -3118,6 +3125,13 @@ class Engine:
             self._ram_off("control method changed to timed windows")
         self._publish_method("timed_windows")
         slots = self._slot_map()
+        if not self._inverter().plans_windows:
+            msg = ("This inverter's six-slot timed windows can't be used to run the plan yet: choose RAM remote "
+                   "control. Nothing is being controlled.")
+            self._publish_if_changed("diag_control", "not supported", {"decision": decision.action, "reason": msg})
+            if self.mode.effective == "active":
+                self._notify("health", ("control:no_windows", "PowerEngine: not controlling the battery", msg))
+            return
         if slots:
             return self._control_slots(r, decision, slots)
         try:
@@ -3383,7 +3397,7 @@ class Engine:
         """While on RAM control: run the timed-window shadow inverters on the same plan and decisions, so the EEPROM
         writes timed windows would have made are counted ('simulated' on the Writes today tile). The plan under RAM
         switches more freely (lower switch cost), so this is an upper estimate for timed windows."""
-        slots = self._slot_map()
+        slots = self._planned_slots()
         if not slots:
             return
         now_local = r.now.astimezone(self.tz) if self.tz else r.now
@@ -4119,6 +4133,8 @@ class Engine:
         entities, missing = self._control_entities(req_roles) if self.cfg else ({}, ["config"])
         guards = guard_problems(self.cfg, self._guard_state) if self.cfg else ["no config"]
         req, err = testwrite.validate(data, guards, missing, self._test_running())
+        if not err and req["action"] not in rctest.RC_TESTS and not self._inverter().plans_windows:
+            err = "This inverter's six-slot timed windows can't be tested yet; only the remote-control tests"
         if not err and self.mode.effective == "active":
             err = "PowerEngine is in control; pause it first"
         if err:

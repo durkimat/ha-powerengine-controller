@@ -113,3 +113,19 @@ def writes_needed(want: dict, have: dict, button_role: str = "timed_update_butto
     if times_changed:
         out.append(Write(button_role, None, "button"))
     return out
+
+
+def switched_writes(want: dict, have: dict) -> list[Write]:
+    """`writes_needed` for slot-numbered keys on the switched layout: what differs, in `want`'s order, with slot 1's
+    charge times sent by their button when any of them changed."""
+    out: list[Write] = []
+    times_changed = False
+    for key, value in want.items():
+        if _same(value, have.get(key)):
+            continue
+        kind = "select" if key == "storage_mode" else "number"
+        out.append(Write(key, value, kind))
+        times_changed = times_changed or "_start_" in key or "_end_" in key
+    if times_changed:
+        out.append(Write("timed_charge_button#1", None, "button"))
+    return out

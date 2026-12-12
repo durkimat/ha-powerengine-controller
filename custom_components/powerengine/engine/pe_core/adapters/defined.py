@@ -21,10 +21,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
+from time import monotonic
 from typing import Any
 
 from .. import clock, ramcontrol, standing
-from ..control import KINDS, SELF_USE_MODE, Write, desired, window_end, writes_needed
+from ..control import KINDS, SELF_USE_MODE, Write, desired, switched_writes, window_end, writes_needed
 from ..control import release as _rolling_release
 from ..decide import Decision
 from ..rctest import find_entities, missing_roles
@@ -38,6 +39,7 @@ from .definition import RC_ROLES, Definition, load_definition
 LOOK_AGAIN_SOON_S = 30      # slots not found just after a start: look again this soon, for the next few minutes
 LOOK_AGAIN_WINDOW_S = 300
 
+SLOT_PARTS = ("start_hour", "start_minute", "end_hour", "end_minute", "current")
 STORAGE_MODE = "storage_mode"           # the neutral role of the inverter's storage-mode select
 RAM, TIMED = "ram_remote", "timed_windows"
 
@@ -77,11 +79,21 @@ class DefinedInverter:
         self._slot_cache = None
         self._lost_since = None
         self._rc_cache = None
+        self._switched = False
+        self._switch_first = None               # the slot on/off register, once found
+        self._switch_looked = None              # when it was last looked for and not there
+        self._switch_cache = None               # (the mapped roles, the slot map), once all is found
 
     @property
     def slot_count(self) -> int:
-        """How many charge windows (and discharge windows) the inverter has: three on Solis."""
-        return int(self._slots.get("count", 3))
+        """How many charge windows (and discharge windows) the inverter has: three on Solis, six on its newer layout."""
+        return int((self.d["slot_switches"] if self._switched else self._slots).get("count", 3))
+
+    @property
+    def plans_windows(self) -> bool:
+        """Whether PowerEngine can drive the plan through this inverter's timed windows (not on the slot-switch
+        layout, where only the standing window and closing the slots are done)."""
+        return not self._switched
 
     @property
     def button_role(self) -> str:
@@ -105,6 +117,8 @@ class DefinedInverter:
         right now (once per loss, not on every recheck)."""
         if not self._slots:
             return None, False
+        if self._uses_switches():
+            return self._switched_map(now)
         first = {role: self.role_entity(role) for role in self._slots["first_slot_roles"]}
         if not all(first.values()):
             return None, False
@@ -124,16 +138,70 @@ class DefinedInverter:
         self._slot_cache = (key, m, now)       # found: kept; not found: looked for again after `recheck`
         return m, warn
 
+    # --- the slot-switch layout ---------------------------------------------------------------
+
+    def _switch_entity(self, ids: list, domain: str, tail: str) -> str | None:
+        prefer = self.d["slot_switches"].get("prefer", "")
+        return find_entities(ids, {"e": (domain, tail)}, prefer).get("e")
+
+    def _all_ids(self) -> list:
+        try:
+            return list((self.ha.get_state() or {}).keys())
+        except Exception:
+            return []
+
+    def _uses_switches(self) -> bool:
+        """Which layout Home Assistant offers now. Decided by the slot on/off register while it reads, or by the old
+        update button while that reads; with neither readable (the link is down) the last answer stands."""
+        spec = self.d.get("slot_switches")
+        if not spec:
+            return False
+        eid = self._switch_first
+        if eid is None and (self._switch_looked is None or monotonic() - self._switch_looked >= LOOK_AGAIN_SOON_S):
+            eid = self._switch_first = self._switch_entity(self._all_ids(), spec["mask"]["domain"],
+                                                           spec["mask"]["tail"])
+            self._switch_looked = monotonic()
+        state = self.ha.get_state(eid) if eid else None
+        button = self.role_entity(self.button_role)
+        old = self.ha.get_state(button) if button else None
+        if state not in (None, "unknown", "unavailable"):
+            self._switched = True
+        elif old is not None and old != "unavailable":
+            self._switched = False
+        elif eid:
+            self._switched = True
+        return self._switched
+
+    def _switched_map(self, now: datetime) -> tuple[dict | None, bool]:
+        """{1: {role: entity}} for the slot-switch layout: everything the standing window sets and the on/off register.
+        None until all of it is there."""
+        spec = self.d["slot_switches"]
+        key = tuple(self.role_entity(f"timed_charge_{p}") for p in SLOT_PARTS)
+        if self._switch_cache and self._switch_cache[0] == key:
+            return self._switch_cache[1], False
+        ids = self._all_ids()
+        m: dict = {1: {f"timed_charge_{part}": self.role_entity(f"timed_charge_{part}") for part in SLOT_PARTS}}
+        for role, what in (("timed_charge_soc", "soc"), ("timed_charge_button", "button"), ("timed_slot_mask", "mask")):
+            m[1][role] = self._switch_entity(ids, spec[what]["domain"], spec[what]["tail"])
+        if all(e for slot in m.values() for e in slot.values()):
+            self._lost_since = None
+            self._switch_cache = (key, m)
+            return m, False
+        warn = self._lost_since is None
+        self._lost_since = self._lost_since or now
+        return None, warn
+
     def slot_keys(self, slots: dict) -> dict:
         keys = {f"{role}#{n}": eid for n, m in slots.items() for role, eid in m.items()}
-        for role in (*self._slots["currents"], STORAGE_MODE):
+        for role in ((STORAGE_MODE,) if self._switched else (*self._slots["currents"], STORAGE_MODE)):
             keys[role] = self.role_entity(role)
         return keys
 
     def read(self, entities: dict) -> dict:
         """Current state of `entities` (role/key -> entity id), skipping the write-only update button."""
         skip = self._slots.get("write_only_match")
-        return {k: self.ha.get_state(e) for k, e in entities.items() if e and not (skip and skip in k)}
+        return {k: self.ha.get_state(e) for k, e in entities.items()
+                if e and not (skip and skip in k) and "_button#" not in k}
 
     # --- RAM remote control -----------------------------------------------------------------
 
@@ -199,6 +267,8 @@ class DefinedInverter:
 
     def test_roles(self) -> list[str]:
         """Every control role a supervised test (timed-window or RC) needs mapped."""
+        if self._uses_switches():
+            return [STORAGE_MODE]                       # no timed-window tests on this layout, only remote control
         return list(self._slots["test_roles"])
 
     def test_window(self, req: dict, now_local: datetime, max_c: float, max_d: float) -> dict:
@@ -272,6 +342,8 @@ class DefinedInverter:
 
     def release_slots(self, entities: dict, have: dict) -> list:
         """The writes that close all the charge/discharge windows and set Self-Use."""
+        if self._switched:
+            return switched_writes({STORAGE_MODE: self._self_use(), "timed_slot_mask#1": 0}, have)
         skip = self._slots["write_only_match"]
         want = {k: 0 for k in entities if "#" in k and skip not in k}
         want[STORAGE_MODE] = self._self_use()
@@ -281,6 +353,9 @@ class DefinedInverter:
         """The writes that leave the inverter with one standing charge window over `window` (half-hours of the day)
         at `current` amps, everything else closed, or None when this inverter can't hold it (no spare slot, a window
         that isn't one run)."""
+        if self._switched:
+            want = standing.switched_wanted(window, current, self._self_use())
+            return None if want is None else switched_writes(want, have)
         want = standing.wanted(window, entities, current, self._self_use(), self.button_role)
         if want is None:
             return None
@@ -358,7 +433,7 @@ class DefinedInverter:
         if caps["supports_ram"]:                                    # RAM first: the preferred method
             methods.append(ControlMethod(name=RAM, storage=self._ram.get("storage", "ram"),
                                          failsafe_min=self._ram["failsafe_min"], max_power_w=self.ram_max_w))
-        if caps["supports_timed_slots"]:
+        if caps["supports_timed_slots"] and self.plans_windows:
             methods.append(ControlMethod(name=TIMED, storage=self._slots.get("storage", "eeprom"),
                                          failsafe_min=None, max_power_w=None))
         return InverterCapabilities(methods=tuple(methods), actions=frozenset(caps["actions"]),
