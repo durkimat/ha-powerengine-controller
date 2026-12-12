@@ -2,6 +2,14 @@
 
 Every release lists **Behaviour changes** (anything that changes what PowerEngine does to your system) first.
 
+## 0.9.252 (beta)
+
+### Behaviour changes
+
+- **Ready for the newer Solis window layout (six slots).** If SolaX Modbus is set to "Solis FB00", PowerEngine recognises it by itself. Remote control works as before, the windows are kept switched off, and the fail-safe overnight charge uses slot 1.
+- **Timed-window control is not available on the six-slot layout.** Use RAM remote control there.
+- **Nothing changes while SolaX Modbus stays on the current "Solis" setting.** This has not yet been run on an inverter.
+
 ## 0.9.251 (beta)
 
 ### Behaviour changes
