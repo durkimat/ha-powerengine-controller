@@ -2,6 +2,15 @@
 
 Every release lists **Behaviour changes** (anything that changes what PowerEngine does to your system) first.
 
+## 0.9.251 (beta)
+
+### Behaviour changes
+
+- **The fail-safe overnight charge no longer rewrites the inverter for ever.** If a setting does not stick, PowerEngine writes it twice, then stops and tells you the fail-safe is not in place. On some inverter firmware the storage mode that allows timed charging is not kept, and there the fail-safe cannot work at present. Leave the setting off on such an inverter.
+- **The fail-safe charge current is the battery's maximum charge rate**, not the largest number the inverter's setting will hold.
+- **Outage gaps are now really filled.** Where the battery's charge and discharge are read from separate sensors, the estimate for a lost connection was thrown away and nothing was recorded. Days with a tenth or more missing are now filled, not only days more than half missing.
+- **The timeline card no longer breaks on a day with no record.** It says there is no record and keeps the date picker.
+
 ## 0.9.250 (beta)
 
 ### Behaviour changes
