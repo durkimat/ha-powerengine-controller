@@ -854,3 +854,10 @@ test("history probe: the numbers at a time, for the labels on the chart", () => 
   assert.strictEqual(card.v2HistoryProbe(v, 99), null);
   assert.strictEqual(card.v2HistoryProbe({ kind: "empty" }, 1), null);
 });
+
+test("a picked day with no record says so, and still has everything the card draws from", () => {
+  const v = card.v2HistoryView({ date: "2026-12-10", series: [] });
+  assert.strictEqual(v.kind, "empty");
+  assert.match(v.text, /no record for 2026-12-10/);
+  assert.deepStrictEqual([v.bands, v.changes], [[], []]);
+});

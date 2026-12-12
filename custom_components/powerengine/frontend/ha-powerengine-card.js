@@ -7,7 +7,7 @@
  * an HA event; the app validates, writes config.yaml (with a backup) and
  * reports the result.
  */
-const CARD_VERSION = "0.9.250";
+const CARD_VERSION = "0.9.251";
 const VERSION_SENSOR = "sensor.pe_diag_version";
 const MODE_SENSOR = "sensor.pe_state_operation_mode";
 const CATALOGUE_SENSOR = "sensor.pe_map_catalogue";
@@ -8353,7 +8353,7 @@ function v2HistoryView(attrs, nowMs, opts) {
   // today and the days to come also show what the timeline expects, to the right of now, so the chart spans the whole day
   const dayB = (() => { if (!ISO_DAY.test(date)) return null; const [y, m, d] = date.split("-").map(Number); return { a: new Date(y, m - 1, d).getTime(), b: new Date(y, m - 1, d + 1).getTime() }; })();
   const fcOn = !!(o.forecast && dayB && date >= (a.latest || date) && o.forecast.to > dayB.a && o.forecast.from < dayB.b);
-  if (!raw.length && !fcOn) return Object.assign(base, { kind: "empty", text: date ? `Engine v2 has no record for ${date}.` : V2_HISTORY_NONE });
+  if (!raw.length && !fcOn) return Object.assign(base, { kind: "empty", text: date ? `Engine v2 has no record for ${date}.` : V2_HISTORY_NONE, bands: [], changes: [] });
   const t0 = fcOn ? dayB.a : v2Ms(raw[0].t);
   const gaps = raw.slice(1).map((p, i) => v2Ms(p.t) - v2Ms(raw[i].t)).filter((g) => g > 0);
   const stepMs = gaps.length ? Math.min(...gaps) : 30 * 60000;

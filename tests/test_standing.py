@@ -35,3 +35,50 @@ def test_in_window():
     assert standing.in_window(datetime(2026, 12, 11, 23, 30), NIGHT)
     assert standing.in_window(datetime(2026, 12, 12, 5, 59), NIGHT)
     assert not standing.in_window(datetime(2026, 12, 12, 6, 0), NIGHT)
+
+
+def test_a_window_that_will_not_stick_is_written_twice_then_given_up_and_said_once():
+    """12 Dec 2026: the inverter would not keep the storage mode, and it was written every ten minutes all day."""
+    from datetime import datetime, timedelta
+
+    from powerengine import PowerEngine
+
+    from pe_core.control import Write
+
+    class Engine(PowerEngine):
+        def __init__(self):                                           # only what _standing_keep touches
+            self.ran, self.logged, self.told, self.writes = [], [], [], [Write("storage_mode", "Self-Use", "select")]
+
+        def _standing_window(self):
+            return {46, 47, 0, 1}
+
+        def _slot_map(self):
+            return True
+
+        def _slot_keys(self, slots):
+            return {}
+
+        def _inverter(self):
+            return type("I", (), {"read": lambda _s, e: {}})()
+
+        def _standing_writes(self, entities, have):
+            return self.writes
+
+        def _execute(self, writes, entities):
+            self.ran.append(writes)
+
+        def log(self, msg, **kw):
+            self.logged.append(msg)
+
+        def _notify(self, event, msg):
+            self.told.append(msg)
+
+    e, t = Engine(), datetime(2026, 12, 12, 9, 0)
+    for n in range(8):
+        e._standing_keep(t + timedelta(minutes=10 * n))
+    assert len(e.ran) == 2 and len(e.told) == 1 and "storage mode" in e.told[0][2]
+    e.writes = []                                                     # it reads right again: a later change is put back
+    e._standing_keep(t + timedelta(minutes=90))
+    e.writes = [Write("timed_charge_current", 100.0, "number")]
+    e._standing_keep(t + timedelta(minutes=100))
+    assert len(e.ran) == 3

@@ -83,6 +83,16 @@ class Timeline:
     def __len__(self) -> int:
         return len(self.points)
 
+    def spliced(self, a: datetime, b: datetime, rows: list[dict]) -> Timeline:
+        """This timeline with `rows` in place of what it held from `a` to `b`; outside that spell it is unchanged."""
+        def row(when, p):
+            return {"last_changed": when.isoformat(), "state": p[1], "attributes": p[2]}
+        keep = [row(p[0], p) for p in self.points if p[0] < a or p[0] > b]
+        i = bisect_right(self.times, b) - 1
+        if i >= 0:
+            keep.append(row(b, self.points[i]))             # what it really read as the spell ended
+        return Timeline(keep + rows, self.attrs)
+
 
 def replay(cfg: Config, timelines: dict[str, Timeline], start: datetime, end: datetime) -> Iterator[Readings]:
     """Readings every 30 s from `start` to `end` (exclusive), rebuilt from history."""

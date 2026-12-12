@@ -35,8 +35,10 @@ def stale_gaps(changes: list[datetime], start: datetime, end: datetime, min_gap:
 def synthesize(start: datetime, end: datetime, grid_w: Callable[[datetime], float | None],
                shape_w: Callable[[datetime], float], soc_start: float, soc_end: float, capacity_kwh: float
                ) -> dict[str, list[tuple[datetime, float]]]:
-    """The inverter readings for a Self-Use spell: {"battery_soc", "battery_power" (W, + discharging),
-    "house_load_power" (W, includes the car)} as (time, value) every STEP.
+    """The inverter readings for a Self-Use spell, by input role: {"battery_soc", "battery_power" (W, + discharging),
+    "battery_charge_power" and "battery_discharge_power" (W, never negative: some inverters report the two apart),
+    "house_load_power" (W, includes the car), "grid_power" (W, + importing: the measured one, so the inverter's own
+    frozen meter is never read)} as (time, value) every STEP.
 
     `grid_w(t)`: the measured grid power, W, + importing (None: no reading). `shape_w(t)`: a typical house load (W)
     for that time of day, used only for how the battery's energy is spread. The battery is taken to supply the house
@@ -66,7 +68,17 @@ def synthesize(start: datetime, end: datetime, grid_w: Callable[[datetime], floa
         soc_out.append((t, round(soc, 1)))
         power.append((t, round(b, 1)))
         house.append((t, round(max(0.0, g[i] + b), 1)))
-    return {"battery_soc": soc_out, "battery_power": power, "house_load_power": house}
+    return {"battery_soc": soc_out, "battery_power": power, "house_load_power": house,
+            "battery_charge_power": [(t, 0.0) for t, _ in power], "battery_discharge_power": power,
+            "grid_power": [(t, round(g[i], 1)) for i, t in enumerate(times)]}
+
+
+def history_rows(role: str, points: list[tuple[datetime, float]], invert: bool) -> list[dict]:
+    """History rows that make the entity mapped to `role` read back as `points`: in watts (said on each row, whatever
+    unit the entity really uses), and with the sign turned over for the signed power inputs marked as inverted."""
+    sign = -1.0 if invert and role in ("battery_power", "grid_power") else 1.0
+    attrs = {} if role == "battery_soc" else {"attributes": {"unit_of_measurement": "W"}}
+    return [{"last_changed": t.isoformat(), "state": str(v * sign if v else 0.0), **attrs} for t, v in points]
 
 
 def blank_stale(rows: list[tuple[datetime, float | None]], end: datetime, min_gap: timedelta = MIN_GAP

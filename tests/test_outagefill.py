@@ -49,3 +49,42 @@ def test_the_costbook_keeps_estimated_days_out_of_learning_and_the_trusted_days(
     assert cb.est_days() == set()
     cb._note_est_day(date(2026, 12, 9))
     assert cb.est_days() == {"2026-12-09"}
+
+
+def test_the_filled_history_reads_back_through_the_real_readings_with_split_and_inverted_inputs():
+    """12 Dec 2026: with the battery's charge and discharge mapped apart (and the grid meter inverted) the fill wrote
+    only the single battery sensor, so every filled half-hour was thrown away as having no battery power."""
+    from pe_core.config import Config
+    from pe_core.energy import Recorder
+    from pe_core.replay import Timeline, replay
+
+    inputs = {"battery_soc": {"entity": "sensor.soc"}, "battery_power": {"entity": "sensor.bat"},
+              "battery_charge_power": {"entity": "sensor.in"}, "battery_discharge_power": {"entity": "sensor.out"},
+              "grid_power": {"entity": "sensor.grid", "invert": True}, "house_load_power": {"entity": "sensor.house"},
+              "grid_power_reference": {"entity": "sensor.check"}}
+    cfg = Config(inputs=inputs)
+    end = T0 + timedelta(hours=2)
+    check = [{"last_changed": (T0 + timedelta(minutes=m)).isoformat(), "state": "60",
+              "attributes": {"unit_of_measurement": "W"}} for m in range(0, 120, 1)]
+    timelines = {"sensor.check": Timeline(check)}
+    synth = of.synthesize(T0, end, lambda t: 60.0, lambda t: 1000.0, 85, 75, 18)
+    for role, points in synth.items():
+        rows = of.history_rows(role, points, bool(inputs[role].get("invert")))
+        timelines[inputs[role]["entity"]] = Timeline(rows)
+    rec, done = Recorder(), []
+    for r in replay(cfg, timelines, T0, end):
+        assert r.battery_power == 900.0 and r.grid_power == 60.0 and r.house_power == 960.0
+        done += [hh] if (hh := rec.add(r)) is not None else []
+    assert done and all(h.seconds > 1700 and not h.miss for h in done)
+
+
+def test_only_the_spell_is_replaced_and_the_readings_either_side_stay():
+    from pe_core.replay import Timeline
+
+    def row(h, state):
+        return {"last_changed": (T0 + timedelta(hours=h)).isoformat(), "state": state}
+
+    old = Timeline([row(0, "1"), row(2, "frozen"), row(6, "3")], {"unit_of_measurement": "kW"})
+    new = old.spliced(T0 + timedelta(hours=1), T0 + timedelta(hours=4), [row(1, "est")])
+    assert [new.at(T0 + timedelta(hours=h))["state"] for h in (0, 1, 3, 4, 6)] == ["1", "est", "est", "frozen", "3"]
+    assert new.at(T0)["attributes"] == {"unit_of_measurement": "kW"}
