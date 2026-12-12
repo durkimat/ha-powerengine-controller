@@ -197,9 +197,10 @@ def test_moving_from_the_two_slot_standing_window_to_one_closes_slot_2_and_press
     writes = inv.standing_writes(entities, have, night, 90.0)
     by = {w.role: w.value for w in writes}
     assert by["timed_charge_end_hour#1"] == 6 and by["timed_charge_end_minute#1"] == 0   # slot 1 now 23:00-06:00
-    assert by["timed_charge_end_hour#2"] == 0                                           # slot 2 closed, not left as it was
+    assert by["timed_charge_end_hour#2"] == 0                                    # slot 2 closed, not left as it was
     assert not any(k.endswith("#2") and v for k, v in by.items() if "button" not in k)
-    assert [w.role for w in writes if w.kind == "button"] == ["timed_update_button#1", "timed_update_button#2"]
-    assert "timed_charge_current" not in by and "storage_mode" not in by                 # unchanged: not rewritten
+    buttons = [w.role for w in writes if w.kind == "button"]
+    assert buttons == ["timed_update_button#1", "timed_update_button#2"]
+    assert "timed_charge_current" not in by and "storage_mode" not in by         # unchanged: not rewritten
     settled = {**have, **{k: v for k, v in by.items() if "button" not in k}}
-    assert inv.standing_writes(entities, settled, night, 90.0) == []                    # then nothing more to write
+    assert inv.standing_writes(entities, settled, night, 90.0) == []            # then nothing more to write
