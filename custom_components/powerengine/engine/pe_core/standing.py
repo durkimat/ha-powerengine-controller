@@ -14,24 +14,21 @@ from __future__ import annotations
 from datetime import datetime
 
 
-def slot_times(window: set[int], slots: int = 2) -> list[tuple[int, int, int, int]] | None:
-    """The window (half-hours of the day, one run, maybe over midnight) as charge slots [(sh, sm, eh, em)], or None when
-    it is empty, not one run, or needs more slots than `slots`. A window can't span midnight in one slot, so one that
-    does takes two: the start to 23:59 and 00:00 to the end."""
-    if not window or len(window) >= 48:
+def slot_times(window: set[int], slots: int = 1) -> list[tuple[int, int, int, int]] | None:
+    """The window (half-hours of the day, one run, maybe over midnight) as one charge slot [(sh, sm, eh, em)], or None
+    when it is empty, not one run, or the inverter has no slot to hold it. A window over midnight is one slot with the
+    end before the start (23:00 to 06:00): the Solis takes the times as triggers and copes with the day change (the
+    owner's observation, 12 Dec 2026), so there is no gap before midnight and no second slot."""
+    if not window or len(window) >= 48 or slots < 1:
         return None
     s = [t for t in sorted(window) if (t - 1) % 48 not in window]
     if len(s) != 1:
         return None
     start = s[0]
-    end = (start + len([t for t in window])) % 48
+    end = (start + len(window)) % 48
     sh, sm = divmod(start * 30, 60)
     eh, em = divmod(end * 30, 60)
-    if end > start or end == 0:
-        out = [(sh, sm, 23, 59) if end == 0 else (sh, sm, eh, em)]
-    else:
-        out = [(sh, sm, 23, 59), (0, 0, eh, em)]
-    return out if len(out) <= slots else None
+    return [(sh, sm, eh, em)]
 
 
 def in_window(now_local: datetime, window: set[int]) -> bool:
