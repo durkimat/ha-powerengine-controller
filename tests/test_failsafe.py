@@ -169,14 +169,14 @@ def test_a_failure_listing_the_control_entities_is_a_warning_not_a_crash(monkeyp
 
 # --- the standing overnight charge window ------------------------------------------------------------------
 
-def test_the_standing_window_is_two_charge_slots_over_midnight_at_the_given_current_then_the_buttons():
+def test_the_standing_window_is_one_charge_slot_over_midnight_at_the_given_current_then_the_buttons():
     inv, slots = inverter()
     entities = inv.slot_keys(slots)
     night = {46, 47, *range(0, 12)}                                      # 23:00 to 06:00
     writes = inv.standing_writes(entities, {}, night, 90.0)
     by = {w.role: w.value for w in writes}
-    assert (by["timed_charge_start_hour#1"], by["timed_charge_end_minute#1"]) == (23, 59)
-    assert (by["timed_charge_start_hour#2"], by["timed_charge_end_hour#2"]) == (0, 6)
+    first = (by["timed_charge_start_hour#1"], by["timed_charge_end_hour#1"], by["timed_charge_end_minute#1"])
+    assert first == (23, 6, 0)
     assert by["timed_charge_current"] == 90.0 and by["storage_mode"] == "Self-Use"
     assert [w.role for w in writes if w.kind == "button"] == [f"timed_update_button#{n}" for n in (1, 2, 3)]
     calls = failsafe.calls_for(writes, entities, inv)
