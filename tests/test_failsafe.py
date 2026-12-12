@@ -193,7 +193,7 @@ def test_moving_from_the_two_slot_standing_window_to_one_closes_slot_2_and_press
     have = {k: 0 for k in entities if "update_button" not in k}
     have.update({"storage_mode": "Self-Use", "timed_charge_current": 90.0,
                  "timed_charge_start_hour#1": 23, "timed_charge_end_hour#1": 23, "timed_charge_end_minute#1": 59,
-                 "timed_charge_end_hour#2": 6})                  # what 0.9.248/0.9.249 left: 23:00-23:59 and 00:00-06:00
+                 "timed_charge_end_hour#2": 6})  # as 0.9.248 and 0.9.249 left it
     writes = inv.standing_writes(entities, have, night, 90.0)
     by = {w.role: w.value for w in writes}
     assert by["timed_charge_end_hour#1"] == 6 and by["timed_charge_end_minute#1"] == 0   # slot 1 now 23:00-06:00
