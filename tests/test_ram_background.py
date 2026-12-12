@@ -210,7 +210,7 @@ def test_the_tick_hands_a_command_over_and_returns_then_asks_for_nothing_until_i
         "_bms_limits": lambda r, w: None, "_note_bms_cap": lambda c: None, "_reserve_soc": lambda: 10,
         "_bms_sample": lambda *a, **k: None, "_simulate_windows": lambda *a: None,
         "_publish_method": lambda *a, **k: None, "_publish_if_changed": lambda *a, **k: None,
-        "_release": lambda: None})
+        "_release": lambda **k: None, "_standing_window": lambda: None, "_standing_keep": lambda now: None})
     inv = engine._inverter
     engine.__dict__["_inverter"] = lambda: type("Inv", (), {
         "service_for": inv().service_for, "ram_off_command": inv().ram_off_command,

@@ -85,6 +85,7 @@ def app(monkeypatch, tmp_path, native, mode=ACTIVE, demo=False):
     s._slot_map = lambda: slots
     s._slot_keys = lambda m: inv.slot_keys(m)
     s._rc_entities = lambda: {}
+    s._standing_writes = lambda entities, have: None
     s._ha_config_dir = lambda: pe.PowerEngine._ha_config_dir(s)
     s._failsafe_calls = lambda: pe.PowerEngine._failsafe_calls(s)
     s._retire_package = lambda: pe.PowerEngine._retire_package(s)
@@ -164,3 +165,22 @@ def test_a_failure_listing_the_control_entities_is_a_warning_not_a_crash(monkeyp
     s._publish_if_changed = lambda *a: s.logs.append(("PUBLISH", a))
     pe.PowerEngine._publish_control_entities(s)
     assert [lvl for lvl, _m in s.logs] == ["WARNING"]
+
+
+# --- the standing overnight charge window ------------------------------------------------------------------
+
+def test_the_standing_window_is_two_charge_slots_over_midnight_at_the_given_current_then_the_buttons():
+    inv, slots = inverter()
+    entities = inv.slot_keys(slots)
+    night = {46, 47, *range(0, 12)}                                      # 23:00 to 06:00
+    writes = inv.standing_writes(entities, {}, night, 90.0)
+    by = {w.role: w.value for w in writes}
+    assert (by["timed_charge_start_hour#1"], by["timed_charge_end_minute#1"]) == (23, 59)
+    assert (by["timed_charge_start_hour#2"], by["timed_charge_end_hour#2"]) == (0, 6)
+    assert by["timed_charge_current"] == 90.0 and by["storage_mode"] == "Self-Use"
+    assert [w.role for w in writes if w.kind == "button"] == [f"timed_update_button#{n}" for n in (1, 2, 3)]
+    calls = failsafe.calls_for(writes, entities, inv)
+    assert any(c.get("service") == "button/press" for c in calls)
+    held = {k: ("Self-Use" if k == "storage_mode" else by.get(k, 0)) for k in entities if "update_button" not in k}
+    assert inv.standing_writes(entities, held, night, 90.0) == []         # already as wanted: nothing to write
+    assert inv.standing_writes(entities, {}, {2, 3, 10, 11}, 90.0) is None       # not one run: can't be held

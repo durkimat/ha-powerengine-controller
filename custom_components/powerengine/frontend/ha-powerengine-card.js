@@ -7,7 +7,7 @@
  * an HA event; the app validates, writes config.yaml (with a backup) and
  * reports the result.
  */
-const CARD_VERSION = "0.9.247";
+const CARD_VERSION = "0.9.248";
 const VERSION_SENSOR = "sensor.pe_diag_version";
 const MODE_SENSOR = "sensor.pe_state_operation_mode";
 const CATALOGUE_SENSOR = "sensor.pe_map_catalogue";
@@ -88,6 +88,7 @@ const FEATURES = [
   ["damp_restart", "Restart hold-off", "After PowerEngine starts, or control resumes or goes live, write nothing for a few minutes (Restart hold-off setting) while the plan and its inputs settle. The inverter keeps running the windows already set. Safety changes (grid events, free power, the car charging, the reserve) never wait."],
   ["damp_bursts", "Burst damping", "The first change to a window slot, current or the mode goes straight through; another change to the same thing within the Burst window waits until the plan has been steady for the Burst settle time, so several quick changes become one write. Off by default while its effect is evaluated. Safety changes never wait."],
   ["engine_compare", "Compare the two engines each night", "Each night, replay yesterday with engine v1 and engine v2 (using the forecasts as they were) and show on the Costs page what each would have saved. It runs in the background on your PowerEngine and changes nothing."],
+  ["standing_charge_window", "Keep the overnight charge in the inverter as a fail-safe", "Leave one charge window over your overnight hours in the inverter's own settings (written once, checked every ten minutes). If Home Assistant, the connection to the inverter or PowerEngine stops, the inverter still refills the battery overnight instead of running on the dear rate all next day. While PowerEngine is running it holds the battery during those hours unless it is charging, so the window never acts on its own. Needs remote control, and the inverter's windows 1 and 2 mapped under Inverter control."],
   ["optimisation_tests", "Optimisation tests each night", "After the nightly comparison, replay yesterday a few more times with changes to PowerEngine that are being tried, and keep a running tally at the top of the Simulator page. It runs in the background, takes about half an hour more, and changes nothing. Needs the nightly comparison on."],
   ["tariff_simulator", "Tariff simulator", "Each night at 01:30, compare your recorded days on current Octopus and EDF tariffs (fetched from their public tariff lists) and notify you if one would save noticeably. Reads only; changes nothing."],
 ];
@@ -284,7 +285,7 @@ function alexaSpeakerKinds(names, devices) {
 const FEATURE_DEFAULTS = { auto_cheap_threshold: true, fill_when_cheap: true, smart_charge_optimisation: true, arbitrage: false, grid_events: true, free_power_days: true, tariff_simulator: true, engine_compare: true, optimisation_tests: false, optimised_plan: true,
   learn_taper: true, learn_conversion: true, learn_reserve: true, learn_export: true, learn_car: true, learn_car_min: true, cold_caution: true, cold_learning: true,
   damp_restart: true, damp_bursts: false, deep_overnight: true,
-  use_check_meter: true, grid_event_plus_export: true, grid_event_stop_car: true, grid_event_heating_setback: false, slots_whole_house: true, smart_skip_full_car: false };
+  use_check_meter: true, standing_charge_window: false, grid_event_plus_export: true, grid_event_stop_car: true, grid_event_heating_setback: false, slots_whole_house: true, smart_skip_full_car: false };
 
 /* ------------------------------------------------------------------ helpers
  * Pure functions (no DOM), exported for tests at the bottom of the file.
@@ -454,6 +455,7 @@ const TOPICS = [
       "timed_charge_current", "timed_discharge_start_hour", "timed_discharge_start_minute", "timed_discharge_end_hour",
       "timed_discharge_end_minute", "timed_discharge_current", "timed_update_button", "storage_mode",
       "inverter_clock", "inverter_clock_sync", "guard_read_only", "guard_off_1", "guard_off_2"],
+    features: ["standing_charge_window"],
     system: ["other_controller", "control_method"], settings: ["max_writes_per_day", "ram_refresh_min", "ram_switch_cost_p", "ram_max_power_w", "inverter_max_output_w"],
     damp: { note: "Holding inverter writes back briefly when the settings are likely to change again, to save writes. Health tab, Inverter writes today, shows how many changes were held back.",
       features: ["damp_restart", "damp_bursts"], settings: ["damp_restart_min", "damp_burst_window_min", "damp_burst_settle_min"] } },

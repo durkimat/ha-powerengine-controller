@@ -31,12 +31,15 @@ from pe_core import (
     failsafe,
     fcsnap,
     forecastlog,
+    frozen,
     gridcheck,
     hapackage,
     inuse,
+    outagefill,
     ramcontrol,
     rctest,
     releases,
+    standing,
     testwrite,
     v2history,
 )
@@ -88,7 +91,7 @@ from pe_core.costbook import KEEP_DAYS, MIN_MEASURE_DAYS, CostBook, cost_entity_
 from pe_core.costbook import REVALUE_DAYS as SIM_DAYS
 from pe_core.costs import METHOD_VERSION, waterfall
 from pe_core.dashboard import energy_flow_card, sync_dashboard
-from pe_core.decide import cheap_limit, decide, pre_axle_reserve
+from pe_core.decide import HOLD, SELF_USE, cheap_limit, decide, pre_axle_reserve
 from pe_core.demo.gate import DemoGate
 from pe_core.demo.pack import load_pack as load_demo_pack
 from pe_core.demo.world import DemoWorld
@@ -134,6 +137,7 @@ from pe_core.modes import ACTIVE, GUARDS, PAUSED, UNVERIFIED, effective_mode, gu
 from pe_core.names import N, build_names, default_names, fill, neutral_names, set_current
 from pe_core.notify import Notifier, axle_message, daily_message, free_message, health_message, input_message
 from pe_core.optimiser import compare, optimise
+from pe_core.parsing import _num, _power_w
 from pe_core.planner import make_plan, params_from, plan_entity_states, slot_certainty_rows
 from pe_core.readings import read
 from pe_core.replay import Timeline, flow_id, history_entities, replay
@@ -569,6 +573,38 @@ class Engine:
             return kept[1]
         return st
 
+    FROZEN_ROLES = ("house_load_power", "grid_power", "battery_power", "battery_charge_power",
+                    "battery_discharge_power", "solar_power")
+
+    def _check_frozen(self, checks):
+        """Readings that have stopped changing (see pe_core/frozen.py) count as stale, so control stops, and says so,
+        instead of carrying on with the last numbers the inverter link gave."""
+        if self._demo:                                   # the demo world's readings are made up and hold still
+            return
+        watch = self.__dict__.setdefault("_frozen_watch", frozen.FrozenWatch())
+        readings = {}
+        for role in self.FROZEN_ROLES:
+            spec = self.cfg.inputs.get(role)
+            if not spec or "entity" not in spec or checks.get(role, ("", ""))[0] != OK:
+                continue
+            state = self._state_all(spec["entity"])
+            try:
+                readings[role] = float((state or {}).get("state"))
+            except (TypeError, ValueError):
+                readings[role] = None
+        frozen_for = watch.observe(datetime.now(timezone.utc), readings)
+        if frozen_for:
+            mins = int(max(frozen_for.values()).total_seconds() // 60)
+            for role in frozen_for:
+                checks[role] = ("stale", f"No change for {mins} min: the inverter's readings look frozen")
+            if not getattr(self, "_frozen_told", False):
+                self._frozen_told = True
+                self.log(f"The inverter's readings have not changed for {mins} minutes; treating them as stale "
+                         "(the link to the inverter looks lost)", level="WARNING")
+        elif getattr(self, "_frozen_told", False):
+            self._frozen_told = False
+            self.log("The inverter's readings are changing again")
+
     def _winding_down(self):
         """Has the integration asked this engine to stop (Home Assistant is shutting down, or an update)? Then no
         more readings, plans or writes: they would only fail against a Home Assistant that is going away."""
@@ -601,6 +637,7 @@ class Engine:
                     checks[role.key] = (OK, use["text"])        # what the plan really uses, not just what was typed
             if uses_battery_pair(self.cfg) and "battery_power" in self.cfg.inputs:
                 checks["battery_power"] = (OK, "Not used: the charging and discharging sensors are mapped")
+            self._check_frozen(checks)
         missing = blocking(checks, required)
         self._missing_why = "; ".join(f"{k}: {checks[k][1]}" + (f" ({self.cfg.inputs[k]['entity']})"
                                       if k in self.cfg.inputs and "entity" in self.cfg.inputs[k] else "")
@@ -1519,12 +1556,14 @@ class Engine:
                     self.log(f"Cost backfill: couldn't read {eid} for {day:%d %b} ({err!r})", level="WARNING")
         rec, kw, added = Recorder(), self._cost_params(), 0
         last = None
+        spells = self._outage_spells(day, start, end, timelines)
         try:
             stop = min(end + timedelta(seconds=30), datetime.now(timezone.utc) - timedelta(minutes=1))
             for r in replay(self.cfg, timelines, start, stop):
                 hh = rec.add(r)
                 last = r
-                if hh is not None and self.costbook.add(hh, r, keep_existing=True, **kw):
+                est = "outage" if hh is not None and any(a <= hh.start < b for a, b in spells) else None
+                if hh is not None and self.costbook.add(hh, r, keep_existing=True, est=est, **kw):
                     added += 1
         except Exception as err:
             job["errors"] += 1
@@ -1533,6 +1572,79 @@ class Engine:
         if last is not None:
             self.log(f"Cost backfill: {day:%a %d %b}: {added} half-hours from history")
         self.host.call_later(self._backfill_day, 1)
+
+    def _outage_spells(self, day, start, end, timelines):
+        """Spells of this day when the inverter link was down (its house load did not change for hours while the check
+        meter kept reporting): replace the inverter's frozen battery, house and solar readings in `timelines` with a
+        Self-Use estimate built from the grid meter (pe_core/outagefill.py), and return the spells. Only for a day
+        less than half recorded, so a normal backfill never pays for the longer history this reads."""
+        try:
+            if self.costbook is None or self.cfg is None or day >= self._today():
+                return []
+            done = sum(x.get("seconds") or 0.0 for x in self.costbook.day_records(day))
+            roles = self.cfg.inputs
+            house, soc, ref = (roles.get(k, {}).get("entity") for k in
+                               ("house_load_power", "battery_soc", "grid_power_reference"))
+            if done >= 0.5 * 86400 or not (house and soc and ref) or ref not in timelines:
+                return []
+            wide0, wide1 = start - timedelta(days=3), min(end + timedelta(days=3), datetime.now(timezone.utc))
+            hl = Timeline(self._history(house, wide0, wide1))
+            changes = [t for t, v, _ in hl.points if v not in ("unavailable", "unknown", None)]
+            spells = [(max(a, start), min(b, end)) for a, b in outagefill.stale_gaps(changes, wide0, wide1)
+                      if a < end and b > start]
+            if not spells:
+                return []
+            sl = Timeline(self._history(soc, wide0, wide1))
+            ref_spec = roles["grid_power_reference"]
+            profile = self._house_profile_w()
+            capacity = float(self._cost_params()["capacity"])
+            for a, b in spells:
+                full = next(((x, y) for x, y in outagefill.stale_gaps(changes, wide0, wide1) if x <= a and y >= b))
+                s0 = _num((sl.at(full[0]) or {}).get("state"))
+                s1 = _num((sl.at(full[1] + timedelta(minutes=5)) or {}).get("state"))
+                if s0 is None or s1 is None:
+                    self.log(f"Outage on {day:%d %b}: no battery level at its ends; not filled", level="WARNING")
+                    return []
+
+                def grid_w(t):
+                    return _power_w(timelines[ref].at(t), bool(ref_spec.get("invert")))
+
+                def shape_w(t):
+                    local = t.astimezone(self.tz) if self.tz else t
+                    return profile.get(local.hour * 2 + local.minute // 30, 1000.0)
+
+                synth = outagefill.synthesize(full[0], full[1], grid_w, shape_w, s0, s1, capacity)
+                for role, points in synth.items():
+                    spec = roles.get(role) or {}
+                    if "entity" in spec:
+                        rows = [{"last_changed": t.isoformat(), "state": str(v)} for t, v in points]
+                        old = timelines.get(spec["entity"]) or Timeline([])
+                        timelines[spec["entity"]] = Timeline(rows, old.attrs)
+                for plant in self.cfg.solar_plants:
+                    eid = (plant.power or {}).get("entity")
+                    if plant.enabled and eid:
+                        timelines[eid] = Timeline([{"last_changed": full[0].isoformat(), "state": "0"}],
+                                                  (timelines.get(eid) or Timeline([])).attrs)
+                self.log(f"Outage on {day:%d %b}: the inverter link was down {full[0]:%d %b %H:%M} to "
+                         f"{full[1]:%d %b %H:%M}; filled from the check meter, assuming Self-Use (marked estimated)",
+                         level="WARNING")
+            return spells
+        except Exception as err:
+            self.log(f"Outage fill failed for {day:%d %b}: {err!r}", level="WARNING")
+            return []
+
+    def _house_profile_w(self):
+        """Typical house load (W) for each half-hour of the day (0..47), the median over the last recorded days."""
+        by = {}
+        today = self._today()
+        for i in range(1, 15):
+            for rec in self.costbook.day_records(today - timedelta(days=i)):
+                if rec.get("est") or (rec.get("seconds") or 0) < 1500:
+                    continue
+                start = datetime.fromisoformat(rec["start"])
+                start = start.astimezone(self.tz) if self.tz else start
+                by.setdefault(start.hour * 2 + start.minute // 30, []).append(rec["house"] * 2000.0)
+        return {k: sorted(v)[len(v) // 2] for k, v in by.items()}
 
     def _refresh_months(self, prune=False):
         if self.costbook is None:
@@ -3129,7 +3241,10 @@ class Engine:
         try:
             ram, rc, now = self._ram(), self._rc_entities(), r.now
             p = self._control_params(r)
-            want = self._inverter().ram_command(decision.action, decision.power_w, p.max_charge_kw * 1000,
+            action = decision.action
+            if action == SELF_USE and self._standing_idle_hold(now.astimezone(self.tz) if self.tz else now):
+                action = HOLD                        # else the window would charge
+            want = self._inverter().ram_command(action, decision.power_w, p.max_charge_kw * 1000,
                                                 p.max_discharge_kw * 1000,
                                                 float(self.cfg.safety.get("ram_max_power_w", 5000)))
             limits = self._bms_limits(r, p.max_charge_kw * 1000)
@@ -3141,10 +3256,13 @@ class Engine:
                 self._ram_forget()                             # the test drives remote control itself
             elif active and not getattr(self, "_halted", False):
                 if not getattr(self, "_ram_was_on", False):     # taking over: close the timed windows once
-                    self.log("RAM remote control takes over: timed windows closed, then left alone")
-                    self._release()
+                    self.log("RAM remote control takes over: timed windows set, then left alone"
+                             if self._standing_window() else
+                             "RAM remote control takes over: timed windows closed, then left alone")
+                    self._release(hold_standing=True)
                     self._ram_was_on = True
                     self._ram_forget()
+                self._standing_keep(now)
                 refresh = timedelta(minutes=float(self.cfg.safety.get("ram_refresh_min", 1)))
                 writes, why = ram.step(now, want, refresh)
                 sending = self._ram_sending()
@@ -3836,13 +3954,63 @@ class Engine:
                                 "inputs are working again."))
         self._release()
 
-    def _release(self):
+    # --- the standing overnight charge window (a fail-safe held in the inverter) -------------------
+
+    def _standing_window(self):
+        """The overnight window the inverter should hold as a standing charge window, or None (setting off, not RAM
+        control, or no window). Only on when the owner has switched it on."""
+        if self.cfg is None or not self.cfg.features.get("standing_charge_window", False):
+            return None
+        if (self.cfg.system.get("control_method") or "timed_windows") != "ram_remote":
+            return None
+        try:
+            return set(self._overnight()) or None
+        except Exception:
+            return None
+
+    def _standing_writes(self, entities, have):
+        """The writes for the standing window, or None when it is off or the inverter can't hold it."""
+        window = self._standing_window()
+        if not window:
+            return None
+        inv = self._inverter()
+        top = inv.charge_current_max()
+        cur = float(top) if top else float(self.cfg.safety.get("standing_charge_current_a", 0) or 0)
+        if cur <= 0:
+            return None
+        return inv.standing_writes(entities, have, window, cur)
+
+    def _standing_idle_hold(self, now_local):
+        """True when an idle decision must be sent as Hold: inside the standing window the inverter's own mode would
+        let its charge window charge from the grid."""
+        window = self._standing_window()
+        return bool(window) and standing.in_window(now_local, window) and bool(self._slot_map())
+
+    def _standing_keep(self, now):
+        """While in control, check the standing window is still what the inverter holds (every 10 minutes) and write it
+        back if not (e.g. after a firmware reset or someone editing the windows)."""
+        if self._standing_window() is None or now < getattr(self, "_standing_check_at", now):
+            return
+        self._standing_check_at = now + timedelta(minutes=10)
+        slots = self._slot_map()
+        if not slots:
+            return
+        entities = self._slot_keys(slots)
+        writes = self._standing_writes(entities, self._inverter().read(entities))
+        if writes:
+            self.log("The standing overnight charge window is not as it should be; writing it again")
+            self._write_why = "standing overnight charge window"
+            self._execute(writes, entities)
+
+    def _release(self, hold_standing=False):
         slots = self._slot_map()
         if slots:
             try:
                 entities = self._slot_keys(slots)
                 have = self._inverter().read(entities)
-                writes = self._inverter().release_slots(entities, have)
+                writes = (self._standing_writes(entities, have) if hold_standing else None)
+                if writes is None:
+                    writes = self._inverter().release_slots(entities, have)
                 if writes:
                     self._write_why = "return to Self-Use"
                     self._execute(writes, entities)
@@ -4754,7 +4922,8 @@ class Engine:
         slots = self._slot_map()
         if slots:
             entities = self._slot_keys(slots)
-            calls += failsafe.calls_for(inverter.release_slots(entities, {}), entities, inverter)
+            writes = self._standing_writes(entities, {}) or inverter.release_slots(entities, {})
+            calls += failsafe.calls_for(writes, entities, inverter)
         else:
             want = inverter.release_rolling()
             entities, missing = self._control_entities(want)

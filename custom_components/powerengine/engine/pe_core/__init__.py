@@ -3,4 +3,4 @@
 Everything in this package must be importable and testable without Home Assistant.
 """
 
-__version__ = "0.9.247"
+__version__ = "0.9.248"
