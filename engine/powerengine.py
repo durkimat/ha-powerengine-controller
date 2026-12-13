@@ -3992,9 +3992,12 @@ class Engine:
         if not window:
             return None
         inv = self._inverter()
-        # the configured maximum charge rate, as remote control asks for: not the learned one (13 Dec 2026: 92 A for
-        # a 100 A battery) and not the setting's own limit, which is only what the register holds (6553.5 A)
-        cur = float(round(self._control_params().max_charge_kw * 1000 / inv.volts))
+        # the battery's configured maximum charge rate. Not the learned one (13 Dec 2026: 92 A for a 100 A battery),
+        # not remote control's 5000 W ceiling (96 A: the window isn't remote control) and not the current setting's own
+        # limit, which is only what the register holds (6553.5 A)
+        spec = self.cfg.inputs.get("battery_max_charge_power") or {}
+        watts = float(spec["value"]) if "value" in spec else self._control_params().max_charge_kw * 1000
+        cur = float(round(watts / inv.volts))
         top = inv.charge_current_max()
         if top:
             cur = min(cur, float(top))
