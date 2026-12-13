@@ -84,14 +84,14 @@ def test_a_window_that_will_not_stick_is_written_twice_then_given_up_and_said_on
     assert len(e.ran) == 3
 
 
-def test_the_window_charges_at_the_configured_rate_not_the_measured_one():
+def test_the_window_charges_at_the_configured_rate_not_a_measured_or_remote_control_one():
     from types import SimpleNamespace
 
     from powerengine import PowerEngine
 
     class Engine(PowerEngine):
         def __init__(self):
-            pass
+            self.cfg = SimpleNamespace(inputs={"battery_max_charge_power": {"value": 5200}})
 
         def _standing_window(self):
             return {0, 1}
@@ -101,7 +101,7 @@ def test_the_window_charges_at_the_configured_rate_not_the_measured_one():
                                    standing_writes=lambda e, h, w, cur: cur)
 
         def _control_params(self, readings=None):
-            return SimpleNamespace(max_charge_kw=5.2)
+            return SimpleNamespace(max_charge_kw=5.0)
 
         def _params(self, *a, **kw):
             return SimpleNamespace(max_charge_kw=4.8)

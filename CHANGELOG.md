@@ -2,6 +2,12 @@
 
 Every release lists **Behaviour changes** (anything that changes what PowerEngine does to your system) first.
 
+## 0.9.254 (beta)
+
+### Behaviour changes
+
+- **The fail-safe overnight charge now really uses your configured maximum charge rate** (100 A for 5200 W). The 5000 W limit for remote control was wrongly applied to it, giving 96 A.
+
 ## 0.9.253 (beta)
 
 ### Behaviour changes
