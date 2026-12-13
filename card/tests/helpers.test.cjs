@@ -289,6 +289,13 @@ test("smart-charge feature defaults and help", () => {
   assert.ok(/within the limits below/.test(help.smart_charge_optimisation));
 });
 
+test("an input the firmware has no use for is not asked for", () => {
+  assert.equal(h.firmwareUnused({ status: "ok", message: "Not used with this Solis firmware" }), true);
+  assert.equal(h.firmwareUnused({ status: "ok", message: "Not used: the charging and discharging sensors are mapped" }), false);
+  assert.equal(h.firmwareUnused({ status: "ok", message: "OK" }), false);
+  assert.equal(h.firmwareUnused(undefined), false);
+});
+
 test("roleNeed", () => {
   const d = (mode, f) => ({ operation: { mode }, features: f || {} });
   assert.equal(h.roleNeed({ key: "battery_soc", required: "yes" }, d("passive")).level, "req");
