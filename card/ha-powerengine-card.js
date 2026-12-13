@@ -90,6 +90,7 @@ const FEATURES = [
   ["engine_compare", "Compare the two engines each night", "Each night, replay yesterday with engine v1 and engine v2 (using the forecasts as they were) and show on the Costs page what each would have saved. It runs in the background on your PowerEngine and changes nothing."],
   ["standing_charge_window", "Keep the overnight charge in the inverter as a fail-safe", "Leave one charge window over your overnight hours in the inverter's own settings (written once, checked every ten minutes). If Home Assistant, the connection to the inverter or PowerEngine stops, the inverter still refills the battery overnight instead of running on the dear rate all next day. While PowerEngine is running it lets the window do a full-power charge, takes over and tells you if nothing is charging after 3 minutes, and holds the battery when it does not want it charged. Needs remote control, and the inverter's charge window mapped under Inverter control."],
   ["optimisation_tests", "Optimisation tests each night", "After the nightly comparison, replay yesterday a few more times with changes to PowerEngine that are being tried, and keep a running tally at the top of the Simulator page. It runs in the background, takes about half an hour more, and changes nothing. Needs the nightly comparison on."],
+  ["new_dashboard", "New dashboard (preview)", "Add a second entry, Power Engine new, to the side panel: the redesigned dashboard while it is being built. The present dashboard stays as it is. Appears, or goes, within a minute of saving."],
   ["tariff_simulator", "Tariff simulator", "Each night at 01:30, compare your recorded days on current Octopus and EDF tariffs (fetched from their public tariff lists) and notify you if one would save noticeably. Reads only; changes nothing."],
 ];
 const NOTIFY_EVENTS = [
@@ -285,7 +286,7 @@ function alexaSpeakerKinds(names, devices) {
 const FEATURE_DEFAULTS = { auto_cheap_threshold: true, fill_when_cheap: true, smart_charge_optimisation: true, arbitrage: false, grid_events: true, free_power_days: true, tariff_simulator: true, engine_compare: true, optimisation_tests: false, optimised_plan: true,
   learn_taper: true, learn_conversion: true, learn_reserve: true, learn_export: true, learn_car: true, learn_car_min: true, cold_caution: true, cold_learning: true,
   damp_restart: true, damp_bursts: false, deep_overnight: true,
-  use_check_meter: true, standing_charge_window: false, grid_event_plus_export: true, grid_event_stop_car: true, grid_event_heating_setback: false, slots_whole_house: true, smart_skip_full_car: false };
+  use_check_meter: true, standing_charge_window: false, grid_event_plus_export: true, grid_event_stop_car: true, grid_event_heating_setback: false, slots_whole_house: true, smart_skip_full_car: false, new_dashboard: false };
 
 /* ------------------------------------------------------------------ helpers
  * Pure functions (no DOM), exported for tests at the bottom of the file.
@@ -461,10 +462,11 @@ const TOPICS = [
       features: ["damp_restart", "damp_bursts"], settings: ["damp_restart_min", "damp_burst_window_min", "damp_burst_settle_min"] } },
   { key: "extras", title: "Costs page extras",
     features: ["tariff_simulator", "engine_compare", "optimisation_tests"] },
+  { key: "preview", title: "Dashboard preview", features: ["new_dashboard"] },
 ];
 // which group of the Config page each topic sits in (anything unlisted, such as "Other", is with the equipment)
 const TOPIC_GROUP = { battery: "equipment", grid: "equipment", solar: "equipment", car: "equipment", cold: "equipment",
-  control: "equipment", tariff: "tariff", selling: "tariff", grid_events: "tariff", free: "tariff", extras: "tools" };
+  control: "equipment", tariff: "tariff", selling: "tariff", grid_events: "tariff", free: "tariff", extras: "tools", preview: "tools" };
 const HOUSE_GROUPS = [["equipment", "Your equipment"], ["tariff", "Tariff and events"], ["tools", "Tools and messages"]];
 // needed before PowerEngine can go live (the rest of the control group is optional)
 const GO_LIVE = ["timed_charge_start_hour", "timed_charge_start_minute", "timed_charge_end_hour", "timed_charge_end_minute",
@@ -1168,7 +1170,7 @@ class PowerEngineConfigCard extends (typeof HTMLElement !== "undefined" ? HTMLEl
       .desc { color: var(--secondary-text-color); font-size: .9em; margin: 2px 0 6px; }
       .ctl { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
       .ctl ha-entity-picker, .ctl input[type=text] { flex: 1 1 260px; min-width: 200px; }
-      input[type=text], input[type=number], select { padding: 6px; border-radius: 4px; border: 1px solid var(--divider-color); background: var(--card-background-color); color: var(--primary-text-color); }
+      input[type=text], input[type=number], select { padding: 6px; border-radius: 4px; border: 1px solid var(--divider-color); background: var(--card-background-color); color: var(--primary-text-color); max-width: 100%; box-sizing: border-box; }
       .live { font-size: .9em; margin-top: 4px; }
       .reads { color: var(--primary-color); margin-left: 6px; }
       .sign { font-size: .85em; color: var(--secondary-text-color); }

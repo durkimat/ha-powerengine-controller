@@ -24,6 +24,9 @@ from .const import DOMAIN
 _LOGGER = logging.getLogger(__name__)
 CARD_FILE = Path(__file__).parent / "frontend" / "ha-powerengine-card.js"
 CARD_URL = f"/{DOMAIN}_card/ha-powerengine-card.js"
+# three.js (MIT), fetched by the card only when the new dashboard's picture is shown
+THREE_FILE = CARD_FILE.parent / "three.min.js"
+THREE_URL = f"/{DOMAIN}_card/three.min.js"
 _KEY = f"{DOMAIN}_card"      # hass.data: {"served": bool, "url": the address registered or None, "resource": id}
 
 
@@ -58,7 +61,10 @@ async def async_register(hass: HomeAssistant) -> None:
         _LOGGER.warning("The PowerEngine card is missing from the integration (%s): reinstall PowerEngine", CARD_FILE)
         return
     if not state["served"]:
-        await hass.http.async_register_static_paths([StaticPathConfig(CARD_URL, str(CARD_FILE), True)])
+        paths = [StaticPathConfig(CARD_URL, str(CARD_FILE), True)]
+        if await hass.async_add_executor_job(THREE_FILE.is_file):
+            paths.append(StaticPathConfig(THREE_URL, str(THREE_FILE), True))
+        await hass.http.async_register_static_paths(paths)
         state["served"] = True
     await async_refresh(hass)
 

@@ -7,7 +7,7 @@
  * an HA event; the app validates, writes config.yaml (with a backup) and
  * reports the result.
  */
-const CARD_VERSION = "0.9.256";
+const CARD_VERSION = "0.9.257";
 const VERSION_SENSOR = "sensor.pe_diag_version";
 const MODE_SENSOR = "sensor.pe_state_operation_mode";
 const CATALOGUE_SENSOR = "sensor.pe_map_catalogue";
@@ -90,6 +90,7 @@ const FEATURES = [
   ["engine_compare", "Compare the two engines each night", "Each night, replay yesterday with engine v1 and engine v2 (using the forecasts as they were) and show on the Costs page what each would have saved. It runs in the background on your PowerEngine and changes nothing."],
   ["standing_charge_window", "Keep the overnight charge in the inverter as a fail-safe", "Leave one charge window over your overnight hours in the inverter's own settings (written once, checked every ten minutes). If Home Assistant, the connection to the inverter or PowerEngine stops, the inverter still refills the battery overnight instead of running on the dear rate all next day. While PowerEngine is running it lets the window do a full-power charge, takes over and tells you if nothing is charging after 3 minutes, and holds the battery when it does not want it charged. Needs remote control, and the inverter's charge window mapped under Inverter control."],
   ["optimisation_tests", "Optimisation tests each night", "After the nightly comparison, replay yesterday a few more times with changes to PowerEngine that are being tried, and keep a running tally at the top of the Simulator page. It runs in the background, takes about half an hour more, and changes nothing. Needs the nightly comparison on."],
+  ["new_dashboard", "New dashboard (preview)", "Add a second entry, Power Engine new, to the side panel: the redesigned dashboard while it is being built. The present dashboard stays as it is. Appears, or goes, within a minute of saving."],
   ["tariff_simulator", "Tariff simulator", "Each night at 01:30, compare your recorded days on current Octopus and EDF tariffs (fetched from their public tariff lists) and notify you if one would save noticeably. Reads only; changes nothing."],
 ];
 const NOTIFY_EVENTS = [
@@ -285,7 +286,7 @@ function alexaSpeakerKinds(names, devices) {
 const FEATURE_DEFAULTS = { auto_cheap_threshold: true, fill_when_cheap: true, smart_charge_optimisation: true, arbitrage: false, grid_events: true, free_power_days: true, tariff_simulator: true, engine_compare: true, optimisation_tests: false, optimised_plan: true,
   learn_taper: true, learn_conversion: true, learn_reserve: true, learn_export: true, learn_car: true, learn_car_min: true, cold_caution: true, cold_learning: true,
   damp_restart: true, damp_bursts: false, deep_overnight: true,
-  use_check_meter: true, standing_charge_window: false, grid_event_plus_export: true, grid_event_stop_car: true, grid_event_heating_setback: false, slots_whole_house: true, smart_skip_full_car: false };
+  use_check_meter: true, standing_charge_window: false, grid_event_plus_export: true, grid_event_stop_car: true, grid_event_heating_setback: false, slots_whole_house: true, smart_skip_full_car: false, new_dashboard: false };
 
 /* ------------------------------------------------------------------ helpers
  * Pure functions (no DOM), exported for tests at the bottom of the file.
@@ -461,10 +462,11 @@ const TOPICS = [
       features: ["damp_restart", "damp_bursts"], settings: ["damp_restart_min", "damp_burst_window_min", "damp_burst_settle_min"] } },
   { key: "extras", title: "Costs page extras",
     features: ["tariff_simulator", "engine_compare", "optimisation_tests"] },
+  { key: "preview", title: "Dashboard preview", features: ["new_dashboard"] },
 ];
 // which group of the Config page each topic sits in (anything unlisted, such as "Other", is with the equipment)
 const TOPIC_GROUP = { battery: "equipment", grid: "equipment", solar: "equipment", car: "equipment", cold: "equipment",
-  control: "equipment", tariff: "tariff", selling: "tariff", grid_events: "tariff", free: "tariff", extras: "tools" };
+  control: "equipment", tariff: "tariff", selling: "tariff", grid_events: "tariff", free: "tariff", extras: "tools", preview: "tools" };
 const HOUSE_GROUPS = [["equipment", "Your equipment"], ["tariff", "Tariff and events"], ["tools", "Tools and messages"]];
 // needed before PowerEngine can go live (the rest of the control group is optional)
 const GO_LIVE = ["timed_charge_start_hour", "timed_charge_start_minute", "timed_charge_end_hour", "timed_charge_end_minute",
@@ -1168,7 +1170,7 @@ class PowerEngineConfigCard extends (typeof HTMLElement !== "undefined" ? HTMLEl
       .desc { color: var(--secondary-text-color); font-size: .9em; margin: 2px 0 6px; }
       .ctl { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
       .ctl ha-entity-picker, .ctl input[type=text] { flex: 1 1 260px; min-width: 200px; }
-      input[type=text], input[type=number], select { padding: 6px; border-radius: 4px; border: 1px solid var(--divider-color); background: var(--card-background-color); color: var(--primary-text-color); }
+      input[type=text], input[type=number], select { padding: 6px; border-radius: 4px; border: 1px solid var(--divider-color); background: var(--card-background-color); color: var(--primary-text-color); max-width: 100%; box-sizing: border-box; }
       .live { font-size: .9em; margin-top: 4px; }
       .reads { color: var(--primary-color); margin-left: 6px; }
       .sign { font-size: .85em; color: var(--secondary-text-color); }
@@ -9833,3 +9835,1057 @@ if (typeof module !== "undefined") {
   ENGINE_ICONS, engineIcon, refreshEngineIcons, engineBadge, BADGE_LINES, V2_HISTORY_DAY_EVENT, v2HistoryDayPayload, v2HistoryView, engineCompareView, approxNote, whyView, eventsView, eventsInRange, compareScoped, calibrationLine, gbp, COMPARE_WAITING,
   V1_SECTIONS, v2Same, engineGrouping, engineInUse, engineConfirm, cleanV2Block, engineFields, v2Problem, v2Contradictions, v2Values, comfortReadout, weightsReadout, floorsReadout };
 }
+
+// --- the new dashboard (card/new/) ---
+(() => {
+/* custom:powerengine-menu-card: a list of rows; each opens a page that slides in from the right and holds ordinary
+ * dashboard cards. The back arrow and the phone's back gesture close it. Used by the new dashboard (pe_core/newdash.py).
+ *   rows: [{name, icon, cards: [card configs]}]   title: optional heading above the list */
+
+const SKIN = "--ha-card-border-radius: 16px; --ha-card-border-width: 0px; --ha-card-box-shadow: 0 1px 4px rgba(0,0,0,.12);";
+
+const MENU_CSS = `
+  :host { display: block; ${SKIN} }
+  h3 { margin: 6px 4px 8px; font-size: 13px; font-weight: 600; color: var(--secondary-text-color); }
+  ha-card { overflow: hidden; }
+  button.row { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 56px; padding: 8px 16px; border: 0;
+    border-top: 1px solid var(--divider-color); background: none; color: var(--primary-text-color); font: inherit; font-size: 15px;
+    text-align: left; cursor: pointer; }
+  button.row:first-child { border-top: 0; }
+  button.row span { flex: 1; }
+  button.row ha-icon { color: var(--secondary-text-color); }
+  .page { position: fixed; inset: 0; z-index: 6; display: flex; flex-direction: column; background: var(--primary-background-color);
+    color: var(--primary-text-color); }
+  .page.in { animation: pe-in .22s ease-out; }
+  .page.out { animation: pe-in .18s ease-in reverse forwards; }
+  @keyframes pe-in { from { transform: translateX(100%); } to { transform: none; } }
+  @media (prefers-reduced-motion: reduce) { .page.in, .page.out { animation: none; } }
+  .bar { display: flex; align-items: center; gap: 8px; padding: calc(env(safe-area-inset-top, 0px) + 6px) 8px 6px;
+    background: var(--app-header-background-color, var(--card-background-color)); color: var(--app-header-text-color, var(--primary-text-color));
+    border-bottom: 1px solid var(--divider-color); }
+  .bar button { width: 44px; height: 44px; border: 0; background: none; color: inherit; cursor: pointer; }
+  .bar b { font-size: 18px; font-weight: 500; }
+  .body { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 12px 12px calc(env(safe-area-inset-bottom, 0px) + 24px); }
+  .body .in-col { display: flex; flex-direction: column; gap: 12px; max-width: 800px; margin: 0 auto; }
+`;
+
+/** A card as the dashboard would make it (with its `visibility` rules where Home Assistant's own wrapper exists). */
+async function peCreateCard(config, hass) {
+  if (customElements.get("hui-card")) {
+    const el = document.createElement("hui-card");
+    el.hass = hass;
+    el.config = config;
+    if (el.load) el.load();
+    return el;
+  }
+  const helpers = await window.loadCardHelpers();
+  const el = helpers.createCardElement(config);
+  el.hass = hass;
+  return el;
+}
+
+class PowerEngineMenuCard extends (typeof HTMLElement !== "undefined" ? HTMLElement : class {}) {
+  setConfig(config) {
+    if (!config || !Array.isArray(config.rows)) throw new Error("rows is needed");
+    this._config = config;
+    this._children = [];
+    if (!this.shadowRoot) this.attachShadow({ mode: "open" });
+    const root = this.shadowRoot;
+    root.textContent = "";
+    const style = document.createElement("style");
+    style.textContent = MENU_CSS;
+    root.appendChild(style);
+    if (config.title) {
+      const h = document.createElement("h3");
+      h.textContent = config.title;
+      root.appendChild(h);
+    }
+    const card = document.createElement("ha-card");
+    config.rows.forEach((row) => {
+      const b = document.createElement("button");
+      b.className = "row";
+      const icon = document.createElement("ha-icon");
+      icon.setAttribute("icon", row.icon || "mdi:chevron-right");
+      const name = document.createElement("span");
+      name.textContent = row.name;
+      const chev = document.createElement("ha-icon");
+      chev.setAttribute("icon", "mdi:chevron-right");
+      b.append(icon, name, chev);
+      b.addEventListener("click", () => this.open(row));
+      card.appendChild(b);
+    });
+    root.appendChild(card);
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    (this._children || []).forEach((c) => { c.hass = hass; });
+  }
+
+  getCardSize() { return (this._config && this._config.rows.length) || 1; }
+
+  async open(row) {
+    if (this._page) return;
+    const page = document.createElement("div");
+    page.className = "page in";
+    page.addEventListener("animationend", () => page.classList.remove("in"), { once: true });   // no transform left behind
+    const bar = document.createElement("div");
+    bar.className = "bar";
+    const back = document.createElement("button");
+    back.setAttribute("aria-label", "Back");
+    const arrow = document.createElement("ha-icon");
+    arrow.setAttribute("icon", "mdi:arrow-left");
+    back.appendChild(arrow);
+    const title = document.createElement("b");
+    title.textContent = row.name;
+    bar.append(back, title);
+    const body = document.createElement("div");
+    body.className = "body";
+    const col = document.createElement("div");
+    col.className = "in-col";
+    body.appendChild(col);
+    page.append(bar, body);
+    this.shadowRoot.appendChild(page);
+    this._page = page;
+    history.pushState({ ...(history.state || {}), peSub: true }, "");
+    this._pop = () => this.close();
+    window.addEventListener("popstate", this._pop);
+    back.addEventListener("click", () => history.back());
+    for (const config of row.cards) {
+      const el = await peCreateCard(config, this._hass);
+      if (this._page !== page) return;
+      this._children.push(el);
+      col.appendChild(el);
+    }
+  }
+
+  close() {
+    const page = this._page;
+    if (!page) return;
+    this._page = null;
+    window.removeEventListener("popstate", this._pop);
+    this._children = [];
+    page.classList.add("out");
+    setTimeout(() => page.remove(), 190);
+  }
+
+  disconnectedCallback() {
+    if (this._page) { this._page.remove(); this._page = null; this._children = []; }
+    window.removeEventListener("popstate", this._pop);
+  }
+}
+
+if (typeof customElements !== "undefined" && !customElements.get("powerengine-menu-card")) {
+  customElements.define("powerengine-menu-card", PowerEngineMenuCard);
+}
+/* The picture on the new dashboard's Now page: the house, what it has, the sun and weather as they are, and energy moving
+ * along its cables. `peMakePicture(T, env)` is given three.js and a description of the house and its readings:
+ *   env.world   {t: hours, weather: "Clear"|"Cloudy"|"Rain", yaw, problem, facing: "home"}, kept up to date by the card
+ *   env.facing  the direction the solar panels face, degrees from north        env.sunAt(t) -> {el, az, v: [e, n, up]}
+ *   env.read()  {solar, home, grid (+ buying), batt (+ supplying), car, soc}, kW and %, null when unknown
+ *   env.hasSolar, env.hasCar, env.visitors (booleans), env.onTap(name)
+ * Returns {el, update(), frame(dt), surprise(), render()}. The visitors are in picture-life.js, joined on by the build. */
+function peMakePicture(T, env) {
+const world = env.world;
+const FACING = { get home() { return env.facing; } };
+const at = () => ({ ...env.read(), act: "x" }), socAt = () => env.read().soc;
+const sunAt = (t) => env.sunAt(t);
+const AN = { x: ["", "#2fc98a"] };
+const kw = (v) => (v === null || v === undefined ? "?" : Math.abs(v) < 0.08 ? "–" : `${Math.abs(v).toFixed(1)} kW`);
+const hhmm = (h) => `${String(Math.floor(h) % 24).padStart(2, "0")}:${String(Math.floor((h % 1) * 60)).padStart(2, "0")}`;
+const mix = (a, b, k) => "#" + [1, 3, 5].map((i) => Math.round(parseInt(a.substr(i, 2), 16) * (1 - k) + parseInt(b.substr(i, 2), 16) * k).toString(16).padStart(2, "0")).join("");
+/* ---------- the picture: one matte "scale model" style, lit by the real sun ---------- */
+const W = 360, HT = 440;
+const col = c => new T.Color(c), lerpC = (a,b,k) => col(a).lerp(col(b), k);
+const rad = d => d*Math.PI/180;
+let R3, SC3, CAM, HOUSE, BLD, FIXED = {}, dyn, flows = [], built = false, frameT = 0, rainT0 = null, wet = 0, shut = 0, dragged = false;
+const BS = .72, BX = -.77, BZ = -.64;                           // the house: its size and where it stands
+const ROOT = document.createElement("div");
+ROOT.style.cssText = `position:relative;width:100%;aspect-ratio:${W}/${HT};touch-action:pan-y;overflow:hidden;user-select:none`;
+
+const mat = (c, o={}) => new T.MeshStandardMaterial({color:c, roughness:.85, metalness:0, ...o});
+const flat = (c, o={}) => new T.MeshBasicMaterial({color:c, ...o});
+function add(parent, geo, m, x=0,y=0,z=0, shadow=true){ const o = new T.Mesh(geo, m); o.position.set(x,y,z); o.castShadow = shadow; o.receiveShadow = true; parent.add(o); return o; }
+/* a box with softened edges, standing on y */
+function soft(parent, w,h,d, m, x,y,z, r=.08){
+ const s = new T.Shape(), a=-w/2+r, b=w/2-r;
+ s.moveTo(a,0); s.lineTo(b,0); s.quadraticCurveTo(w/2,0,w/2,r); s.lineTo(w/2,h-r); s.quadraticCurveTo(w/2,h,b,h); s.lineTo(a,h); s.quadraticCurveTo(-w/2,h,-w/2,h-r); s.lineTo(-w/2,r); s.quadraticCurveTo(-w/2,0,a,0);
+ const g = new T.ExtrudeGeometry(s, {depth:d-2*r, bevelEnabled:true, bevelThickness:r, bevelSize:r*.6, bevelSegments:2, curveSegments:4});
+ g.translate(0,0,-(d-2*r)/2); return add(parent, g, m, x,y,z);
+}
+function strut(parent, a, b, r, m){ const A = new T.Vector3(...a), B = new T.Vector3(...b), d = B.clone().sub(A);
+ const o = add(parent, new T.CylinderGeometry(r,r,d.length(),6), m); o.position.copy(A).addScaledVector(d,.5); o.quaternion.setFromUnitVectors(new T.Vector3(0,1,0), d.normalize()); return o; }
+
+function build(){
+ R3 = new T.WebGLRenderer({antialias:true, alpha:true}); R3.setPixelRatio(Math.min(2, devicePixelRatio||1)); R3.setSize(W,HT,false);
+ R3.shadowMap.enabled = true; R3.shadowMap.type = T.PCFSoftShadowMap;
+ R3.domElement.style.cssText = "position:absolute;inset:0;width:100%;height:100%";
+ SC3 = new T.Scene(); CAM = new T.PerspectiveCamera(28, W/HT, 1, 200);
+ FIXED.hemi = new T.HemisphereLight(0xdcecff, 0x6b6250, 1.6); SC3.add(FIXED.hemi);
+ const s = new T.DirectionalLight(0xfff2da, 2.2); s.castShadow = true; s.shadow.mapSize.set(1024,1024); s.shadow.radius = 4; s.shadow.bias = -.0006; s.shadow.normalBias = .04;
+ Object.assign(s.shadow.camera, {left:-14,right:14,top:14,bottom:-14,near:1,far:60}); FIXED.sun = s; SC3.add(s);
+
+ /* the ground: a rounded model base */
+ FIXED.grass = mat("#86b56a"); const soil = mat("#7a6450");
+ add(SC3, new T.CylinderGeometry(11,11,.35,80), FIXED.grass, 0,-.175,0, false);
+ add(SC3, new T.CylinderGeometry(11,9.9,1.1,80), soil, 0,-.9,0, false);
+
+ /* the house and everything that turns with it: front (+z) faces the way the panels face */
+ HOUSE = new T.Group(); SC3.add(HOUSE);
+ const wall = mat("#efe6d8"), brick = mat("#b0644c"), trim = mat("#ffffff"), roof = mat("#4a5262"), stone = mat("#cbc4b8");
+ FIXED.glass = mat("#5d7f9e", {roughness:.25, metalness:.1, emissive:"#ffc56b", emissiveIntensity:0});
+ const WD = 8, DP = 6.2, H1 = 5.3, P40 = rad(40), rise = DP/2*Math.tan(P40);
+ BLD = new T.Group(); BLD.scale.setScalar(BS); BLD.position.set(BX,0,BZ); HOUSE.add(BLD);
+ soft(BLD, WD+.2, .5, DP+.2, stone, 0,0,0);
+ soft(BLD, WD, H1*.5, DP, brick, 0,.2,0);
+ soft(BLD, WD, H1*.5, DP, wall, 0,.2+H1*.5,0);
+ soft(BLD, WD+.14, .16, DP+.14, trim, 0,H1*.5+.14,0, .04);
+ const top = H1+.15;
+ /* gables */
+ const tri = new T.Shape(); tri.moveTo(-DP/2,0); tri.lineTo(DP/2,0); tri.lineTo(0,rise); tri.closePath();
+ const gg = new T.ExtrudeGeometry(tri, {depth:WD-.02, bevelEnabled:false}); gg.translate(0,0,-(WD-.02)/2); gg.rotateY(Math.PI/2); add(BLD, gg, wall, 0,top,0);
+ /* roof slopes */
+ const run = DP/2+.45, len = run/Math.cos(P40);
+ for (const side of [1,-1]){ const g = new T.Group(); g.position.set(0, top+rise+.12, 0); g.rotation.x = side*P40; BLD.add(g);
+  add(g, new T.BoxGeometry(WD+.7, .2, len), roof, 0,0, side*len/2);
+  for (let k=1;k<7;k++) add(g, new T.BoxGeometry(WD+.72,.03,.05), mat("#3d4554"), 0,.11, side*k*len/7, false);
+  add(g, new T.BoxGeometry(WD+.78,.16,.14), trim, 0,-.04, side*len);
+  if (side===1) { FIXED.panel = mat("#1f3f78", {roughness:.25, metalness:.35, emissive:"#3d86ff", emissiveIntensity:0});
+   for (let r=0;r<2;r++) for (let c=0;c<5;c++){ const x = -2.85+c*1.425, z = .95+r*1.55;
+    add(g, new T.BoxGeometry(1.34,.1,1.46), trim, x,.17,z); add(g, new T.BoxGeometry(1.24,.04,1.36), FIXED.panel, x,.23,z, false);
+    add(g, new T.BoxGeometry(.03,.02,1.36), mat("#6d8fc4"), x,.26,z, false); } } }
+ add(BLD, new T.BoxGeometry(WD+.72,.18,.34), mat("#353d4b"), 0, top+rise+.2, 0);
+ /* chimney */
+ soft(BLD, .9, 2.2, .7, brick, 2.7, top+rise-1.2, -.9); soft(BLD, 1.05,.2,.85, stone, 2.7, top+rise+1, -.9, .04);
+ for (const x of [2.5,2.9]) add(BLD, new T.CylinderGeometry(.13,.16,.4,10), mat("#c5784f"), x, top+rise+1.38, -.9);
+ /* windows: frame, glass, bar, sill */
+ const win = (x,y,z,ry,w=1.35,h=1.25) => { const g = new T.Group(); g.position.set(x,y,z); g.rotation.y = ry; BLD.add(g);
+  add(g, new T.BoxGeometry(w+.18,h+.18,.1), trim, 0,0,.01); add(g, new T.BoxGeometry(w,h,.06), FIXED.glass, 0,0,.06, false);
+  add(g, new T.BoxGeometry(.07,h,.04), trim, 0,0,.1, false); add(g, new T.BoxGeometry(w+.32,.12,.28), stone, 0,-h/2-.12,.1); };
+ for (const [z,ry] of [[DP/2,0],[-DP/2,Math.PI]]) { for (const x of [-2.5,0,2.5]) win(x,4.1,z,ry, x===0?.9:1.4); win(-2.4,1.5,z,ry,1.7); win(2.4,1.5,z,ry,1.7); }
+ for (const [x,ry] of [[WD/2,Math.PI/2],[-WD/2,-Math.PI/2]]) { win(x,4.1,0,ry,1.1); win(x,1.5,.6,ry,1.1); }
+ /* door and porch */
+ soft(BLD, 1.3, 2.3, .14, trim, 0,.2, DP/2+.02, .03); soft(BLD, 1.05, 2.15, .14, mat("#2c6c7e"), 0,.2, DP/2+.07, .03);
+ add(BLD, new T.SphereGeometry(.07,8,8), mat("#e8c56a",{metalness:.6}), .32,1.3,DP/2+.17);
+ const porch = add(BLD, new T.BoxGeometry(2,.14,.9), roof, 0,2.72,DP/2+.4); porch.rotation.x = .18;
+ soft(BLD, 1.8,.16,.9, stone, 0,0,DP/2+.5, .04);
+ /* drive, path, garden: everything squared to the house */
+ add(HOUSE, new T.BoxGeometry(3.2,.07,9), mat("#bdb6aa"), 1.7,.035,6.3, false);
+ add(HOUSE, new T.BoxGeometry(.9,.06,4.6), stone, BX,.03,3.9, false);
+ const leaf = [mat("#5f9455",{flatShading:true}), mat("#76a85c",{flatShading:true})], clip = mat("#4f8247"), bark = mat("#7d5d43");
+ /* clipped hedge round the edge, open where the drive leaves */
+ const gate = Math.atan2(1.7, 10.4), half = .2, GAP = -1.08;
+ for (let i=0, N=44; i<N; i++){ const a = gate + half + (i+.5)/N*(2*Math.PI-2*half); if (Math.abs(Math.atan2(Math.sin(a-GAP), Math.cos(a-GAP))) < .1) continue; const seg = soft(HOUSE, 2*Math.PI*10.45/N*.9, .62, .55, clip, Math.sin(a)*10.45, 0, Math.cos(a)*10.45, .2); seg.rotation.y = a; }
+ for (const side of [-1,1]) { const a = gate + side*half; soft(HOUSE, .55,1.15,.55, stone, Math.sin(a)*10.45, 0, Math.cos(a)*10.45, .1); }
+ const bloom = ["#ff7aa2","#ffd23e","#ffffff","#b98cff","#ff9b52"].map(c=>mat(c));
+ const bed = (x0,z0,nx) => { for (let i=0;i<nx;i++) for (let k=0;k<2;k++){ const x=x0+i*.42+(k?.2:0), z=z0+k*.38; strut(HOUSE,[x,0,z],[x,.32,z],.025,leaf[0]); add(HOUSE, new T.IcosahedronGeometry(.13,0), bloom[(i+k*2)%5], x,.38,z); } };
+ bed(-5.6,7.6,5); bed(-6.6,2.4,3);
+ const tree = (x,z,s) => { add(HOUSE, new T.CylinderGeometry(.16*s,.24*s,1.7*s,7), bark, x,.85*s,z); add(HOUSE, new T.IcosahedronGeometry(1.25*s,1), leaf[0], x,2.4*s,z); add(HOUSE, new T.IcosahedronGeometry(.85*s,1), leaf[1], x+.4*s,3.3*s,z+.2*s); };
+ tree(-3.4,-8.2,.95); tree(-8.4,-3.2,.8); tree(-6.6,-6.4,.7);
+
+ /* the topiary: a small tyrannosaurus, on its own two feet */
+ const dino = new T.Group(); dino.position.set(8,0,5); dino.rotation.y = -2.27; FIXED.dino = dino;
+ const bod = new T.Group(); bod.position.y = -.55; dino.add(bod); dino.scale.setScalar(1.3); HOUSE.add(dino);
+ const hedge = mat("#4c8a45",{flatShading:true}), white = mat("#ffffff", {emissive:"#fff3a0", emissiveIntensity:0}), black = mat("#1b1f27"); FIXED.dinoEyes = white; FIXED.dinoSkin = hedge; hedge.emissive.set("#2a7a45");
+ const blob = (x,y,z,rx,ry,rz,m=hedge,tilt=0) => { const o = add(bod, new T.IcosahedronGeometry(1,2), m, x,y,z); o.scale.set(rx,ry,rz); o.rotation.z = tilt; return o; };
+ for (const z of [-.24,.24]) { blob(.05,.95,z,.2,.42,.18); blob(.22,.68,z,.3,.12,.18); }
+ blob(-.05,1.45,0,.72,.48,.42,hedge,.45);
+ blob(.45,1.92,0,.3,.5,.28,hedge,-.45); blob(.82,2.35,0,.52,.3,.32); blob(.95,2.07,0,.38,.11,.24,hedge,-.25);
+ const tail = add(bod, new T.ConeGeometry(.33,1.55,9), hedge, -1.05,1.22,0); tail.rotation.z = Math.PI/2+.22;
+ for (const z of [-.34,.34]) { blob(.58,1.55,z,.26,.08,.08,hedge,-.5); add(bod, new T.SphereGeometry(.09,10,8), white, .95,2.47,z*.78); add(bod, new T.SphereGeometry(.045,8,6), black, 1.02,2.48,z*.94); }
+ for (let i=0;i<5;i++) add(bod, new T.ConeGeometry(.05,.13,5), white, .72+i*.13, 2.14, .2, false).rotation.x = Math.PI;
+
+ const carFrom = HOUSE.children.length;
+ /* the roadster: red, soft top down, two seats and room for a duck */
+ const car = new T.Group(); car.position.set(1.75,.07,7.5); car.rotation.y = Math.PI/2; car.scale.setScalar(1.02); HOUSE.add(car);
+ const paint = mat("#d81f2a", {roughness:.28, metalness:.25}), dark = mat("#262a33"), hide = mat("#c9a57b"), chrome = mat("#d5dae2",{metalness:.8, roughness:.25});
+ const profile = (draw, depth, m, bevel, z=0) => { const sh = new T.Shape(); draw(sh); const g = new T.ExtrudeGeometry(sh,{depth, bevelEnabled:true, bevelThickness:bevel, bevelSize:bevel, bevelSegments:4, curveSegments:12}); g.translate(0,0,-depth/2); return add(car, g, m, 0,0,z); };
+ profile(q => { q.moveTo(-1.95,.42); q.lineTo(1.95,.42); q.quadraticCurveTo(2.2,.46,2.16,.66); q.quadraticCurveTo(2,.92,1.2,1); q.lineTo(.55,1.02); q.lineTo(.45,.62); q.lineTo(-.95,.62); q.lineTo(-1.05,1.04); q.quadraticCurveTo(-1.9,1.1,-2.08,.82); q.quadraticCurveTo(-2.16,.45,-1.95,.42); }, 1.5, paint, .13);
+ for (const z of [-.72,.72]) profile(q => { q.moveTo(-1.05,.6); q.lineTo(.55,.6); q.lineTo(.55,1.02); q.quadraticCurveTo(-.25,.9,-1.05,1.04); q.closePath(); }, .12, paint, .05, z);
+ add(car, new T.BoxGeometry(1.4,.05,1.34), dark, -.25,.7,0);
+ for (const z of [-.36,.36]) { soft(car, .5,.2,.46, hide, -.45,.68,z, .08); const b = soft(car, .2,.66,.46, hide, -.78,.72,z, .08); b.rotation.z = .12; add(car, new T.SphereGeometry(.14,12,10), hide, -.86,1.44,z); }
+ add(car, new T.TorusGeometry(.19,.035,8,20), dark, .25,1.05,.36).rotation.set(0,Math.PI/2-.0,0);
+ const screen = add(car, new T.BoxGeometry(.05,.56,1.42), mat("#bfe3ff",{transparent:true, opacity:.45, roughness:.1}), .5,1.27,0, false); screen.rotation.z = .5;
+ for (const z of [-.72,.72]) strut(car,[.64,1.02,z],[.36,1.53,z],.04,chrome); strut(car,[.36,1.53,-.72],[.36,1.53,.72],.04,chrome);
+ const tyre = mat("#1b1f27");
+ for (const x of [-1.38,1.38]) for (const z of [-.82,.82]) { add(car, new T.CylinderGeometry(.43,.43,.3,24), tyre, x,.43,z).rotation.x = Math.PI/2; add(car, new T.CylinderGeometry(.24,.24,.33,16), chrome, x,.43,z).rotation.x = Math.PI/2; }
+ for (const z of [-.5,.5]) { add(car, new T.SphereGeometry(.15,12,10), flat("#fff6cf"), 2.1,.74,z, false); add(car, new T.BoxGeometry(.08,.14,.34), flat("#8d1016"), -2.19,.82,z, false); }
+ /* the soft top folds up from behind the seats */
+ const hood = new T.Group(); hood.position.set(-1.05,1.02,0); car.add(hood); FIXED.hood = hood;
+ const canvas = mat("#2e2b31",{roughness:1});
+ { const sh = new T.Shape(); sh.moveTo(0,0); sh.quadraticCurveTo(.12,.66,.6,.66); sh.lineTo(1.42,.53); sh.lineTo(1.42,.44); sh.lineTo(.62,.56); sh.quadraticCurveTo(.26,.54,.17,0); sh.closePath();
+   const g = new T.ExtrudeGeometry(sh,{depth:1.46, bevelEnabled:true, bevelThickness:.04, bevelSize:.03, bevelSegments:2}); g.translate(0,0,-.73); add(hood, g, canvas); }
+ FIXED.stowed = soft(car, .42,.2,1.5, canvas, -1.2,1,0, .09);
+ FIXED.water = add(car, new T.BoxGeometry(1.42,1,1.3), mat("#49a9e8",{transparent:true, opacity:.72, roughness:.1, metalness:.2}), -.25,.72,0, false);
+ const duck = new T.Group(); duck.position.set(-.1,.8,0); car.add(duck); FIXED.duck = duck;
+ const yellow = mat("#ffd21f",{roughness:.4});
+ add(duck, new T.SphereGeometry(.24,14,12), yellow, 0,0,0).scale.set(1.2,.8,.9); add(duck, new T.SphereGeometry(.15,14,12), yellow, .17,.24,0); add(duck, new T.ConeGeometry(.07,.16,8), mat("#ff8a1f"), .34,.22,0).rotation.z = -Math.PI/2;
+ for (const z of [-.09,.09]) add(duck, new T.SphereGeometry(.03,8,6), black, .28,.29,z);
+
+ /* charger post by the drive */
+ soft(HOUSE, .42,1.5,.36, mat("#f3f4f6"), 3.75,0,6.4, .1);
+ FIXED.ring = flat("#8892a0"); add(HOUSE, new T.TorusGeometry(.12,.035,8,24), FIXED.ring, 3.75,1.12,6.6, false);
+
+ FIXED.carBits = HOUSE.children.slice(carFrom);
+
+ /* battery cabinet and the inverter, out on their own stands, turned towards us */
+ const stand = (x,z) => { const g = new T.Group(); g.position.set(x,0,z); g.rotation.y = .87; HOUSE.add(g); soft(g, 2.1,.18,1.25, stone, 0,0,0, .04); return g; };
+ const cab = stand(8.15,-4.25);
+ soft(cab, 1.75,3.1,.9, mat("#eef1f4",{roughness:.4, metalness:.1}), 0,.18,0, .16);
+ add(cab, new T.BoxGeometry(1.2,2.35,.04), mat("#232c3d"), 0,1.65,.46, false);
+ FIXED.bars = [...Array(5)].map((_,i) => ({x:0, m:add(cab, new T.BoxGeometry(1,.34,.05), flat("#19d3ac"), 0, .72+i*.44, .5, false)}));
+ const inv = stand(5.7,.2);
+ soft(inv, 1.6,1.75,.65, mat("#f6f7f9",{roughness:.35, metalness:.15}), 0,.18,0, .14);
+ soft(inv, 1.7,.14,.75, mat("#3a4356"), 0,1.93,0, .04);
+ add(inv, new T.BoxGeometry(1.05,.5,.03), mat("#1d2536"), 0,1.38,.335, false);
+ FIXED.led = flat("#2fc98a"); add(inv, new T.BoxGeometry(.75,.13,.03), FIXED.led, 0,1.38,.36, false);
+ for (let i=0;i<5;i++) add(inv, new T.BoxGeometry(1,.035,.03), mat("#c3c9d2"), 0,.45+i*.11,.335, false);
+
+ /* the pylon */
+ FIXED.steel = mat("#46536b", {roughness:.5, metalness:.45, emissive:"#7e93c0", emissiveIntensity:0});
+ const py = new T.Group(); py.position.set(2.1,0,-8.8); py.rotation.y = .87; py.scale.setScalar(.74); HOUSE.add(py);
+ const at4 = (i,y) => { const k = 1.45*(1-y/10.5); return [(i===0||i===3?-1:1)*k, y, (i<2?-1:1)*k]; };
+ for (let i=0;i<4;i++){ const j=(i+1)%4; strut(py, at4(i,0), at4(i,8), .15, FIXED.steel);
+  [0,2.2,4.3,6.2].forEach((y,m)=>{ const y2 = [2.2,4.3,6.2,8][m]; strut(py, at4(i,y), at4(j,y2), .065, FIXED.steel); strut(py, at4(j,y), at4(i,y2), .065, FIXED.steel); strut(py, at4(i,y2), at4(j,y2), .07, FIXED.steel); }); }
+ strut(py,[0,7.9,0],[0,9.4,0],.13,FIXED.steel);
+ for (const [y,w] of [[7.2,2.1],[8.5,1.6]]) { strut(py,[0,y,-w],[0,y,w],.13,FIXED.steel); for (const z of [-w,w]) { strut(py,[0,y,z],[0,y-.55,z],.05,FIXED.steel); add(py, new T.CylinderGeometry(.17,.17,.26,10), mat("#8fd3c4"), 0,y-.64,z); } }
+
+ /* the cables, always there; they light up when something flows. Each starts or ends at the inverter */
+ const y = .16, V = a => new T.Vector3(...a);
+ FIXED.cables = {
+  grid: [[2.4,y,-8],[3.9,y,-6.8],[3.9,y,-1.6],[5.2,.45,-.1]],
+  batt: [[6.3,.45,-.1],[8.1,y,-.5],[8.1,y,-3.4],[8.15,.45,-3.9]],
+  car:  [[5.6,.45,.75],[5,y,1.8],[3.85,y,6],[3.55,.3,6.55],[2.55,.75,7.2]],
+  home: [[5,.45,0],[4.4,y,-.9],[3,y,-.9],[2.1,.55,-.9]],
+  solar:[[1.75,3.9,1.75],[1.75,3.6,2],[1.75,y,2],[1.95,y,2.5],[4,y,2.5],[5,.45,.7]]};
+ soft(HOUSE, .25,.7,.6, mat("#d9dde3"), 2.2,.2,-.9, .05);
+ const casing = mat("#232a39",{roughness:.6});
+ FIXED.paths = {}; FIXED.casings = {};
+ for (const [k,pts] of Object.entries(FIXED.cables)) { const path = new T.CurvePath(); const v = pts.map(V);
+  /* straight runs with rounded corners */
+  let from = v[0]; for (let i=1;i<v.length;i++){ const b = v[i], inn = b.clone().sub(from), r = Math.min(.45, inn.length()/2);
+   if (i===v.length-1) { path.add(new T.LineCurve3(from,b)); break; }
+   const out = v[i+1].clone().sub(b), a = b.clone().addScaledVector(inn.normalize(),-r), c = b.clone().addScaledVector(out.clone().normalize(), Math.min(.45,out.length()/2));
+   path.add(new T.LineCurve3(from,a)); path.add(new T.QuadraticBezierCurve3(a,b,c)); from = c; }
+  FIXED.paths[k] = path; FIXED.casings[k] = add(HOUSE, new T.TubeGeometry(path, 120, .13, 8), casing, 0,0,0, false); }
+
+ FIXED.glowTex = (() => { const c = document.createElement("canvas"); c.width = c.height = 64; const g = c.getContext("2d"), r = g.createRadialGradient(32,32,2,32,32,32);
+  r.addColorStop(0,"rgba(255,255,255,1)"); r.addColorStop(.35,"rgba(255,255,255,.45)"); r.addColorStop(1,"rgba(255,255,255,0)"); g.fillStyle = r; g.fillRect(0,0,64,64); return new T.CanvasTexture(c); })();
+
+ /* sun, its path, moon, stars, weather */
+ const halo = (inner, outer) => { const c = document.createElement("canvas"); c.width = c.height = 128; const g = c.getContext("2d"), r = g.createRadialGradient(64,64,6,64,64,64);
+  r.addColorStop(0,inner); r.addColorStop(1,outer); g.fillStyle = r; g.fillRect(0,0,128,128); return new T.CanvasTexture(c); };
+ FIXED.sunBall = new T.Group(); add(FIXED.sunBall, new T.SphereGeometry(.45,24,16), flat("#ffd23e"), 0,0,0, false);
+ FIXED.halo = new T.Sprite(new T.SpriteMaterial({map:halo("rgba(255,228,140,.95)","rgba(255,228,140,0)"), depthWrite:false, transparent:true})); FIXED.halo.scale.set(3.2,3.2,1); FIXED.sunBall.add(FIXED.halo); SC3.add(FIXED.sunBall);
+ const mc = document.createElement("canvas"); mc.width = mc.height = 128; { const g = mc.getContext("2d"); g.shadowColor = "#fff6d0"; g.shadowBlur = 14; g.fillStyle = "#f6f1da"; g.beginPath(); g.arc(64,64,34,0,7); g.fill(); g.shadowBlur = 0; g.globalCompositeOperation = "destination-out"; g.beginPath(); g.arc(80,52,30,0,7); g.fill(); }
+ FIXED.moon = new T.Sprite(new T.SpriteMaterial({map:new T.CanvasTexture(mc), transparent:true, depthWrite:false})); FIXED.moon.scale.set(3,3,1); SC3.add(FIXED.moon);
+ FIXED.cloud = mat("#ffffff", {flatShading:false, transparent:true, opacity:.93});
+ FIXED.clouds = [...Array(7)].map((_,i) => { const g = new T.Group(); [[0,0,0,1.15],[-1.1,-.25,.1,.8],[1.15,-.2,-.1,.85],[.35,.45,0,.8]].forEach(([x,y,z,r]) => add(g, new T.IcosahedronGeometry(r,2), FIXED.cloud, x,y,z, false)); g.scale.set(1,.7,1);
+  g.userData = {u:i*4.3+2, d:6+(i%3)*2, y:13+(i%4)*.8}; SC3.add(g); return g; });
+ const drops = []; for (let i=0;i<420;i++){ const a = i*2.39996, r = 11*Math.sqrt((i+.5)/420), y = (i*7.31)%13; drops.push(Math.cos(a)*r,y,Math.sin(a)*r, Math.cos(a)*r-.08,y-.55,Math.sin(a)*r); }
+ const rg = new T.BufferGeometry(); rg.setAttribute("position", new T.Float32BufferAttribute(drops,3));
+ FIXED.rain = new T.Group(); for (const dy of [0,13]) { const l = new T.LineSegments(rg, new T.LineBasicMaterial({color:"#e3ecff", transparent:true, opacity:.35})); l.position.y = dy; FIXED.rain.add(l); } SC3.add(FIXED.rain);
+ dyn = new T.Group(); SC3.add(dyn); buildLife(); built = true;
+}
+
+const sunVec = s => new T.Vector3(s.v[0], s.v[2], -s.v[1]);           // east, up, south
+/* a little sky dome standing on the roof: true compass direction, true height above the horizon */
+const SUN_R = 5.9;
+const sunPos = s => sunVec(s).multiplyScalar(SUN_R).add(HOUSE.localToWorld(new T.Vector3(BX,6.3,BZ)));
+const hw = (x,y,z) => HOUSE.localToWorld(new T.Vector3(x,y,z));
+function project(v){ const p = v.clone().project(CAM); return {x:(p.x+1)/2*W, y:(1-p.y)/2*HT}; }
+function clearDyn(){ dyn.traverse(o => { o.geometry?.dispose(); [].concat(o.material||[]).forEach(m=>m.dispose()); }); dyn.clear(); flows = []; }
+
+/* a flow is a train of light pulses: a bright head with a fading tail, running into whatever it feeds */
+function pulses(key, path, kwv, colour, thin){
+ const len = path.getLength(), k = Math.min(Math.abs(kwv),8), r = thin ? .09 : .17 + k*.012, TAIL = 9;
+ const head = new T.SphereGeometry(r,10,8), body = flat(colour), core = flat("#ffffff");
+ const n = Math.max(1, Math.round(len/(4.6-k*.28)));
+ const items = [...Array(n)].map(() => [...Array(TAIL)].map((_,i) => { const o = new T.Mesh(head, i? body : core); o.scale.setScalar(1-i*.09); dyn.add(o); return o; }));
+ const halos = items.map(() => { const sp = new T.Sprite(new T.SpriteMaterial({map:FIXED.glowTex, color:colour, transparent:true, depthWrite:false})); sp.scale.set(r*7,r*7,1); dyn.add(sp); return sp; });
+ const arrive = new T.Sprite(new T.SpriteMaterial({map:FIXED.glowTex, color:colour, transparent:true, depthWrite:false, depthTest:false, opacity:0})); arrive.position.copy(path.getPointAt(1)); dyn.add(arrive);
+ flows.push({key, path, len, items, halos, arrive, r, v:1.5+Math.min(Math.abs(kwv),13)*.3});
+}
+function worldPath(k, reverse){
+ const pts = FIXED.paths[k].getSpacedPoints(140).map(p => HOUSE.localToWorld(p.clone())); if (reverse) pts.reverse();
+ return new T.CatmullRomCurve3(pts, false, "centripetal");
+}
+function addFlow(k, kwv, colour, reverse){
+ if (Math.abs(kwv) < .08 || world.problem) return;
+ const path = worldPath(k, reverse);
+ add(dyn, new T.TubeGeometry(path, 140, .165, 8), flat(colour, {transparent:true, opacity:.42, depthWrite:false}), 0,0,0, false);
+ pulses(k, path, kwv, colour);
+}
+
+function update(){
+ if (!built) build();
+ const n = at(world.t), known = socAt(world.t) !== null, soc = known ? Math.round(socAt(world.t)) : 0, sun = sunAt(world.t), w = world.weather;
+ const day = Math.max(0, Math.min(1, (sun.el+6)/12)), dim = w==="Clear"?1:w==="Cloudy"?.6:.38, night = 1-day;
+ const A = FACING[world.facing];
+ HOUSE.rotation.y = Math.PI - rad(A);
+ FIXED.carBits.forEach(o => o.visible = env.hasCar); FIXED.casings.car.visible = env.hasCar; FIXED.casings.solar.visible = env.hasSolar;
+ /* we stand north-east, so the sun's path (south) arcs behind and over the house */
+ const view = rad(FACING[world.facing] - 50 + world.yaw - 28), tilt = rad(30), dist = 53, target = new T.Vector3(0,3.4,0);
+ CAM.position.set(Math.sin(view)*Math.cos(tilt), Math.sin(tilt), -Math.cos(view)*Math.cos(tilt)).multiplyScalar(dist).add(target); CAM.lookAt(target);
+ CAM.updateMatrixWorld(); HOUSE.updateMatrixWorld();
+
+ const sv = sunVec(sun), up = sun.el > 0;
+ FIXED.sun.position.copy(up ? sv : new T.Vector3(-.4,.7,.5)).multiplyScalar(28);
+ FIXED.sun.color.copy(up ? lerpC("#ff9a52","#fff3de", Math.min(1,sun.el/18)) : col("#8ea6e8"));
+ FIXED.sun.intensity = up ? .5+2.1*Math.min(1,sun.el/14)*dim : .55;
+ FIXED.hemi.intensity = 1.35+.35*day; FIXED.hemi.color.copy(lerpC("#5a6ea8", w==="Clear"?"#dcecff":"#d5dbe4", day));
+ FIXED.grass.color.copy(lerpC("#86b56a","#7e9a78", w==="Clear"?0:.7));
+ FIXED.glass.emissiveIntensity = night*.95;
+ FIXED.dinoEyes.emissiveIntensity = night*.9; FIXED.dinoSkin.emissiveIntensity = night*.22;
+ FIXED.panel.emissiveIntensity = Math.min(1,n.solar/4)*.55;
+ FIXED.steel.emissiveIntensity = night*.35;
+ FIXED.ring.color.set(n.car>.08 ? "#ff5c98" : "#8892a0");
+ FIXED.led.color.set(world.problem ? "#e04b4b" : AN[n.act][1]);
+ if (w==="Rain") { if (rainT0===null) rainT0 = frameT; } else rainT0 = null;
+ FIXED.bars.forEach(({m,x},i) => { const k = Math.max(0,Math.min(1,(soc-i*20)/20)); m.visible = k>0; m.scale.x = Math.max(.001,k); m.position.x = x - .5*(1-k); });
+
+ let top, low; const e = sun.el;
+ if (e>10) [top,low] = ["#4f9ae6","#d5eafd"]; else if (e>0) { top = mix("#3a4a80","#4f9ae6",e/10); low = mix("#f2a266","#d5eafd",e/10); }
+ else if (e>-8) { top = mix("#3a4a80","#0b1434",-e/8); low = mix("#f2a266","#27365f",-e/8); } else [top,low] = ["#0b1434","#27365f"];
+ if (w!=="Clear") { const k = w==="Rain"?.8:.6; top = mix(top, mix("#161d30","#77879e",day), k); low = mix(low, mix("#2a3349","#c3ccd8",day), k); }
+ ROOT.style.background = `linear-gradient(${top}, ${low} 62%, ${mix(low,"#ffffff",.15*day)})`;
+ ROOT.style.filter = world.problem ? "grayscale(.85)" : "";
+
+ FIXED.sunBall.visible = up; FIXED.sunBall.position.copy(sunPos(sun));
+ FIXED.halo.material.opacity = w==="Clear"?1:w==="Cloudy"?.55:.2;
+ const toCam = new T.Vector3(); CAM.getWorldDirection(toCam); const right = new T.Vector3().crossVectors(toCam, CAM.up).normalize();
+ FIXED.moon.visible = !up; FIXED.moon.position.copy(target).addScaledVector(right, world.t<12?-6.5:6.5); FIXED.moon.position.y = 13.5; FIXED.moon.material.opacity = w==="Clear"?1:.35;
+ FIXED.cloud.color.copy(lerpC("#39435e", w==="Rain"?"#9aa6b8":"#ffffff", day));
+ const nc = w==="Clear"?1:w==="Cloudy"?5:7; FIXED.clouds.forEach((c,i)=>c.visible = i<nc);
+ FIXED.rain.visible = w==="Rain";
+
+ clearDyn();
+ /* today's sun path round the house, with a bead on each hour */
+ const arc = []; let rise=null, set=null;
+ for (let t=0;t<=24;t+=1/12){ const s = sunAt(t); if (s.el>0){ if (rise===null) rise=t; set=t; arc.push(sunPos(s)); } }
+ const line = new T.Line(new T.BufferGeometry().setFromPoints(arc), new T.LineDashedMaterial({color:"#fff3c4", dashSize:.35, gapSize:.3, transparent:true, opacity:up?.9:.4})); line.computeLineDistances(); dyn.add(line);
+ for (let h=Math.ceil(rise);h<=set;h++) add(dyn, new T.SphereGeometry(h%3?.09:.15,8,8), flat("#fff3c4",{transparent:true, opacity:up?.95:.45}), 0,0,0, false).position.copy(sunPos(sunAt(h)));
+
+ /* energy */
+ addFlow("grid", n.grid, n.grid>=0?"#a98bff":"#ff9440", n.grid<0);
+ addFlow("batt", n.batt, "#22e6bd", n.batt>0);
+ addFlow("car", n.car, "#ff5c98", false);
+ addFlow("home", n.home, "#5cb2ff", false);
+ addFlow("solar", n.solar, "#ffcc1f", false);
+ const roofAt = hw(BX-.6, 5.1, BZ+1.5);
+ if (up && n.solar>.08 && !world.problem) { const sp = sunPos(sun); pulses("sunlight", new T.LineCurve3(sp.clone().lerp(roofAt,.12), sp.clone().lerp(roofAt,.9)), n.solar*.5, "#ffe27a", true); }
+
+ /* labels and leader lines over the top */
+ const pan = project(hw(BX-1.4, 5.3, BZ+1.6)), wall = project(hw(-2.9,2.2,1.4)), pyl = project(hw(2.1,4.6,-8.8)), car = project(hw(1.75,1.2,8.2)), batt = project(hw(8.15,2.2,-4.25));
+ const quiet = v => Math.abs(v)<.08;
+ const labels = arrange([
+  env.hasSolar && {go:"solar", ax:pan.x, ay:pan.y, val:kw(n.solar), sub:"Solar", c:"#ffd34d"},
+  {go:"home", ax:wall.x, ay:wall.y, val:kw(n.home), sub:"Home", c:"#6fb4ff"},
+  {go:"grid", ax:pyl.x, ay:pyl.y, val:kw(n.grid), sub:n.grid===null||quiet(n.grid)?"Grid":n.grid>0?"Buying":"Selling", c:n.grid<0?"#ff8a45":"#9b82ff"},
+  env.hasCar && {go:"car", ax:car.x, ay:car.y, val:kw(n.car), sub:n.car>.08?"Car charging":"Car", c:"#ff6aa5"},
+  {go:"battery", ax:batt.x, ay:batt.y, val:known?soc+"%":"?", sub:n.batt===null||quiet(n.batt)?"Battery":(n.batt<0?"Charging ":"Supplying ")+kw(n.batt), c:"#1fe0b8"}].filter(Boolean));
+ const ends = rise===null ? "" : `<text x="180" y="24" text-anchor="middle" style="fill:#fff;font-size:12px;paint-order:stroke;stroke:#0e142466;stroke-width:3px">Sunrise ${hhmm(rise)}  ·  Sunset ${hhmm(set)}</text>`;
+ let stars = ""; if (e<0) { let r=3; for (let i=0;i<50;i++){ r=(r*97+31)%359; stars += `<circle cx="${r}" cy="${(r*53+i*29)%180}" r="${i%5?.7:1.3}" fill="#fff" opacity="${w==="Clear"?.8*Math.min(1,-e/6):.15}"/>`; } }
+ ROOT.starsEl.innerHTML = stars; ROOT.endsEl.innerHTML = ends;
+ for (const k of Object.keys(LBL)) if (!labels.some(o => o.go===k)) delete LBL[k];
+ for (const o of labels) { const l = LBL[o.go]; LBL[o.go] = l ? {...l, ...o, x:l.x, y:l.y, tx:o.x, ty:o.y} : {...o, tx:o.x, ty:o.y, a:1}; }
+ ROOT.drawn = ""; drawLabels(0);
+ frame(0);
+}
+
+const phase = {};
+function frame(dt){
+ for (const f of flows){ const gap = f.r*1.15/f.len, total = 1 + gap*9;
+  phase[f.key] = ((phase[f.key]||0) + f.v*dt/f.len/total) % 1;
+  let glow = 0;
+  f.items.forEach((tail,n) => { const head = (phase[f.key] + n/f.items.length) % 1 * total;       // runs on past the end until the tail is in
+   tail.forEach((o,i) => { const u = head - i*gap, on = u>0 && u<1; o.visible = on; if (on) { o.position.copy(f.path.getPointAt(u)); o.position.y += .07; } });
+   const h = f.halos[n]; h.visible = head>0 && head<1; if (h.visible) h.position.copy(tail[0].position);
+   if (head>.93 && head<1.12) glow = Math.max(glow, 1 - Math.abs(head-1)/.12); });
+  f.arrive.material.opacity = Math.max(0,glow)*.85; f.arrive.scale.setScalar(f.r*(6+glow*8)); }
+ FIXED.clouds.forEach(c => { const u = c.userData, x = (u.u + frameT*.35)%28 - 14; const fwd = new T.Vector3(); CAM.getWorldDirection(fwd); fwd.y = 0; fwd.normalize();
+  c.position.set(0,u.y,0).addScaledVector(fwd,u.d).addScaledVector(new T.Vector3(-fwd.z,0,fwd.x),x); });
+ FIXED.rain.position.y = -((frameT*11)%13);
+ /* caught in the rain: the car fills, the duck floats, the top closes a bit too late; it drains when the sun is back */
+ const since = rainT0===null ? null : frameT-rainT0;
+ const wantShut = since!==null && since>4.5 ? 1 : 0, wantWet = since===null ? 0 : since<4.5 ? Math.min(1,since/3.5) : 1;
+ shut += Math.max(-dt/1.4, Math.min(dt/1.8, wantShut-shut));
+ wet += Math.max(-dt/3, Math.min(dt/3, wantWet-wet));
+ const lvl = wet*.3; FIXED.water.visible = wet>.02; FIXED.water.scale.y = Math.max(.001,lvl); FIXED.water.position.y = .72 + lvl/2;
+ FIXED.duck.visible = wet>.3 && shut<.5; FIXED.duck.position.y = .72 + lvl + .12 + Math.sin(frameT*3)*.03; FIXED.duck.rotation.y = Math.sin(frameT*.9)*.7;
+ FIXED.hood.visible = shut>.02; FIXED.hood.rotation.z = (1-shut)*2.1; FIXED.hood.scale.set(.35+.65*shut,.35+.65*shut,1); FIXED.stowed.visible = shut<.9;
+ life(dt);
+ R3.render(SC3, CAM);
+}
+/* Labels float as the view turns, but stay off the drawing: one row in the sky, one under the garden. Every split and order is
+   tried, and the one with no crossing lines and the shortest lines wins; keeping last time's choice counts in its favour, so they don't flicker. */
+const ROWS = {top:74, bottom:414};
+let lastPlan = "", lastRows = null, dragging = false;
+const LBL = {};
+const pillWidth = o => Math.max(84, o.val.length*9+20, o.sub.length*5.8+16);
+const perms = a => a.length<2 ? [a] : a.flatMap((x,i) => perms([...a.slice(0,i), ...a.slice(i+1)]).map(p => [x,...p]));
+function spread(row){                                             // each as near above or below its thing as the others allow
+ const w = row.map(pillWidth), x = row.map((o,i) => Math.max(w[i]/2+6, Math.min(W-w[i]/2-6, o.ax)));
+ for (let i=1;i<row.length;i++) x[i] = Math.max(x[i], x[i-1]+(w[i-1]+w[i])/2+8);
+ for (let i=row.length-1;i>=0;i--) x[i] = Math.min(x[i], i===row.length-1 ? W-w[i]/2-6 : x[i+1]-(w[i]+w[i+1])/2-8);
+ return x;
+}
+const side = (a,b,c) => Math.sign((b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x));
+const crosses = (a,b) => side(a.s,a.e,b.s)!==side(a.s,a.e,b.e) && side(b.s,b.e,a.s)!==side(b.s,b.e,a.e);
+function arrange(list){
+ const lay = (row, y) => { const x = spread(row); return row.map((o,i) => ({...o, x:x[i], y})); };
+ if (dragging && lastRows) { const by = Object.fromEntries(list.map(o => [o.go,o]));        // same order, just following
+  return [...lay(lastRows[0].map(k=>by[k]), ROWS.top), ...lay(lastRows[1].map(k=>by[k]), ROWS.bottom)]; }
+ let best = null;
+ for (let mask=0; mask<(1<<list.length); mask++){
+  const up = list.filter((_,i) => mask>>i&1), down = list.filter((_,i) => !(mask>>i&1));
+  if (up.length<1 || down.length<1 || up.length>3 || down.length>3 || (list.length>3 && (up.length<2 || down.length<2))) continue;
+  for (const a of perms(up)) { const ax = spread(a);
+   for (const b of perms(down)) { const bx = spread(b);
+    const lines = [...a.map((o,i) => ({o, x:ax[i], y:ROWS.top, s:{x:ax[i],y:ROWS.top+18}, e:{x:o.ax,y:o.ay}})), ...b.map((o,i) => ({o, x:bx[i], y:ROWS.bottom, s:{x:bx[i],y:ROWS.bottom-18}, e:{x:o.ax,y:o.ay}}))];
+    let score = lines.reduce((t,l) => t + Math.hypot(l.e.x-l.s.x, l.e.y-l.s.y), 0);
+    for (let i=0;i<lines.length;i++) for (let j=i+1;j<lines.length;j++) if (crosses(lines[i],lines[j])) score += 5000;
+    const plan = a.map(o=>o.go).join()+"/"+b.map(o=>o.go).join();
+    if (plan===lastPlan) score -= 120;
+    if (!best || score<best.score) best = {score, plan, lines, rows:[a.map(o=>o.go), b.map(o=>o.go)]}; } } }
+ lastPlan = best.plan; lastRows = best.rows;
+ return best.lines.map(l => ({...l.o, x:l.x, y:l.y}));
+}
+function pills(list){
+ return list.map(o => { const w = Math.max(84, o.val.length*9+20, o.sub.length*5.8+16), x = o.x, y = o.y, up = o.ay < y;
+  return `<g class="tap" data-go="${o.go}" opacity="${(o.a??1).toFixed(2)}" style="pointer-events:auto"><path d="M${x} ${up?y-18:y+18}L${o.ax} ${o.ay}" stroke="#fff" stroke-width="1" opacity=".7" style="pointer-events:none"/><circle cx="${o.ax}" cy="${o.ay}" r="2.6" fill="${o.c}" stroke="#fff"/>
+   <rect x="${x-w/2}" y="${y-18}" width="${w}" height="36" rx="11" fill="#0e1424" opacity=".8"/><rect x="${x-w/2}" y="${y-8}" width="3" height="16" rx="1.5" fill="${o.c}"/>
+   <text x="${x}" y="${y-1}" text-anchor="middle" style="fill:#fff;font-size:14px;font-weight:700">${o.val}</text>
+   <text x="${x}" y="${y+12}" text-anchor="middle" style="fill:#c9d2e6;font-size:10px">${o.sub}</text></g>`; }).join("");
+}
+
+function drawLabels(dt){
+ const k = 1-Math.exp(-7*dt), list = Object.values(LBL);
+ for (const l of list) {
+  if (l.ty!==l.y) { l.a -= dt*6; if (l.a<=0) { l.a = 0; l.x = l.tx; l.y = l.ty; } }
+  else { l.a = Math.min(1, l.a+dt*4); l.x += (l.tx-l.x)*k; if (Math.abs(l.tx-l.x)<.3) l.x = l.tx; } }
+ const now = list.map(l => `${l.x.toFixed(1)},${l.y},${l.a.toFixed(2)},${l.ax.toFixed(1)},${l.ay.toFixed(1)},${l.val},${l.sub}`).join("|");
+ if (now!==ROOT.drawn) { ROOT.drawn = now; ROOT.labelsEl.innerHTML = pills(list); }       // untouched when still, so taps always land
+}
+
+function mount(){
+ build();
+ const layer = () => { const el = document.createElementNS("http://www.w3.org/2000/svg","svg"); el.setAttribute("viewBox",`0 0 ${W} ${HT}`); el.style.cssText = "position:absolute;inset:0;width:100%;height:100%"; return el; };
+ ROOT.starsEl = layer(); ROOT.overEl = layer(); ROOT.overEl.style.pointerEvents = "none";
+ ROOT.endsEl = document.createElementNS("http://www.w3.org/2000/svg","g"); ROOT.labelsEl = document.createElementNS("http://www.w3.org/2000/svg","g"); ROOT.overEl.append(ROOT.endsEl, ROOT.labelsEl);
+ ROOT.append(ROOT.starsEl, R3.domElement, ROOT.overEl);
+ ROOT.addEventListener("pointerdown", e => { const x0 = e.clientX, y0 = world.yaw; dragged = false;
+  const move = m => { const dx = m.clientX-x0; if (Math.abs(dx)>8) dragged = true; if (dragged) { dragging = true; world.yaw = Math.max(-80,Math.min(80,y0 - dx*.45)); update(); } };
+  const stop = () => { if (dragging) { dragging = false; update(); } removeEventListener("pointermove",move); removeEventListener("pointerup",stop); removeEventListener("pointercancel",stop); };
+  addEventListener("pointermove",move); addEventListener("pointerup",stop); addEventListener("pointercancel",stop); });
+ ROOT.addEventListener("click", e => { const go = e.target.closest && e.target.closest("[data-go]"); if (go && !dragged) env.onTap(go.getAttribute("data-go")); });
+}
+/* ---------- visitors: now and then something happens in the garden, one thing at a time ---------- */
+const between = (a,b) => a + Math.random()*(b-a), oneOf = a => a[Math.floor(Math.random()*a.length)];
+let LIFE = null, act = null, nextAct = 6, recent = [], asked = 0;
+const M = {};
+const lm = (c,o) => M[c] || (M[c] = mat(c,o));
+function buildLife(){ LIFE = new T.Group(); HOUSE.add(LIFE); }
+const ball = (p,c,x,y,z,rx,ry=rx,rz=rx) => { const o = add(p, new T.IcosahedronGeometry(1,2), lm(c), x,y,z); o.scale.set(rx,ry,rz); return o; };
+const stick = (p,c,a,b,r) => strut(p,a,b,r,lm(c));
+const group = (p,x=0,y=0,z=0) => { const g = new T.Group(); g.position.set(x,y,z); (p||LIFE).add(g); return g; };
+const gone = g => { g.traverse(o => o.geometry?.dispose()); g.removeFromParent(); };
+
+/* a walk through a list of [x,z] spots, corners rounded; animals are built facing +x */
+function route(spots){ const v = spots.map(([x,z]) => new T.Vector3(x,0,z)).filter((p,i,a) => !i || p.distanceTo(a[i-1])>.05);
+ if (v.length<2) v.push(v[0].clone().add(new T.Vector3(.01,0,0)));
+ const c = new T.CatmullRomCurve3(v, false, "centripetal"); c.arcLengthDivisions = 400; const len = c.getLength();
+ return {len, at(d){ const u = Math.max(0, Math.min(1, d/len)), t = c.getTangentAt(u); return {p:c.getPointAt(u), r:Math.atan2(-t.z, t.x)}; }}; }
+const place = (o,r,d,y=0) => { const s = r.at(d); o.position.set(s.p.x, y, s.p.z); o.rotation.y = s.r; };
+const turn = (o,to,dt,rate=6) => { const d = ((to-o.rotation.y+Math.PI)%(2*Math.PI)+2*Math.PI)%(2*Math.PI)-Math.PI; o.rotation.y += d*(1-Math.exp(-rate*dt)); };
+const ease = (now,to,dt,rate=5) => now + (to-now)*(1-Math.exp(-rate*dt));
+const smooth = k => { k = Math.max(0, Math.min(1,k)); return k*k*(3-2*k); };
+/* grow in and out at the ends of a walk, so nothing pops into view */
+const fade = (o,base,d,len) => o.scale.setScalar(base*Math.max(.001, smooth(Math.min(d, len-d)/1.3)));
+const OUT = [-9.6,5.1], IN = [-7.8,4.1];                          // just outside and just inside the gap in the hedge
+const lawn = () => [between(-6,-2.8), between(3.8,6.8)];                       // the open grass on the left
+
+/* ---- the models ---- */
+function duck(parent, k, body, head){ const g = group(parent); g.scale.setScalar(k);
+ ball(g,body,0,.48,0,.46,.3,.32); ball(g,head,.34,.86,0,.22); ball(g,"#ff9a1f",.58,.83,0,.14,.06,.1); add(g, new T.ConeGeometry(.16,.34,7), lm(body), -.5,.58,0).rotation.z = 1.1;
+ for (const z of [-.12,.12]) { ball(g,"#141821",.5,.92,z,.035); g.userData["f"+(z>0)] = stick(g,"#ff9a1f",[.02,.26,z],[.06,0,z],.05); } return g; }
+function dogModel(){ const g = group(); const fur = "#c8893f", dk = "#6e4a2a"; g.scale.setScalar(1.45);
+ const body = group(g); ball(body,fur,0,.72,0,.66,.36,.34); ball(body,"#f3e3c6",.34,.64,0,.34,.3,.3);
+ const head = group(body,.66,1.1,0); ball(head,fur,0,0,0,.33,.3,.3); ball(head,"#f3e3c6",.28,-.07,0,.22,.15,.17); ball(head,"#141821",.49,-.04,0,.07);
+ for (const z of [-.26,.26]) { ball(head,dk,-.05,.06,z,.13,.27,.08); ball(head,"#141821",.25,.1,z*.55,.045); }
+ const tongue = ball(head,"#ff6d86",.36,-.24,0,.1,.04,.08);
+ const tail = group(body,-.62,.86,0); stick(tail,fur,[0,0,0],[-.32,.46,0],.09);
+ const legs = [[.42,.2],[.42,-.2],[-.4,.2],[-.4,-.2]].map(([x,z]) => { const l = group(body,x,.62,z); stick(l,fur,[0,0,0],[0,-.6,0],.1); ball(l,dk,.05,-.6,0,.13,.08,.11); return l; });
+ g.userData = {body, head, tail, legs, tongue}; return g; }
+function badgerModel(){ const g = group(); g.scale.setScalar(1.7);
+ ball(g,"#6d6f76",0,.45,0,.66,.36,.38); const head = group(g,.7,.5,0); ball(head,"#f4f4f2",0,0,0,.3,.23,.24); ball(head,"#f4f4f2",.25,-.06,0,.18,.13,.14); ball(head,"#141821",.44,-.06,0,.07);
+ for (const z of [-.14,.14]) { ball(head,"#22252d",.02,.07,z,.3,.1,.075); ball(head,"#f4f4f2",-.14,.24,z*1.5,.09); ball(head,"#ffffff",.2,.09,z*1.35,.035); }
+ ball(g,"#e9e9e6",-.68,.45,0,.18,.12,.12);
+ g.userData = {head, legs:[[.36,.2],[.36,-.2],[-.36,.2],[-.36,-.2]].map(([x,z]) => { const l = group(g,x,.32,z); stick(l,"#22252d",[0,0,0],[0,-.3,0],.11); return l; })}; return g; }
+function hedgehogModel(){ const g = group(); g.scale.setScalar(2.1); const spikes = group(g);
+ ball(spikes,"#6b5138",0,.3,0,.4,.3,.32);
+ for (let i=0;i<70;i++){ const a=i*2.39996, u=(i+.5)/70, el = Math.asin(u*.95), n = new T.Vector3(Math.cos(el)*Math.cos(a)*.4, Math.sin(el)*.3, Math.cos(el)*Math.sin(a)*.32);
+  if (n.x>.22 && n.y<.2) continue; const c = add(spikes, new T.ConeGeometry(.045,.2,5), lm(i%3?"#8a6b47":"#4d3a28"), n.x, .3+n.y, n.z, false); c.quaternion.setFromUnitVectors(new T.Vector3(0,1,0), n.normalize()); }
+ const face = group(g,.36,.2,0); ball(face,"#d9b48a",0,0,0,.17,.13,.14); ball(face,"#141821",.18,-.01,0,.05); for (const z of [-.08,.08]) ball(face,"#141821",.09,.07,z,.028);
+ g.userData = {face, spikes}; return g; }
+function birdModel(c){ const g = group(); g.scale.setScalar(1.15);
+ ball(g,c,0,.22,0,.27,.19,.18); ball(g,c,.22,.4,0,.14); ball(g,"#ffb21f",.38,.39,0,.09,.04,.04); ball(g,"#ff7a5c",.1,.18,0,.2,.14,.19);
+ for (const z of [-.1,.1]) ball(g,"#141821",.3,.45,z,.028); add(g, new T.ConeGeometry(.09,.3,6), lm(c), -.36,.28,0).rotation.z = 1.35;
+ const wings = [-1,1].map(s => { const w = group(g,0,.28,s*.13); ball(w,c,-.05,0,s*.2,.17,.035,.24); return w; });
+ g.userData = {wings}; return g; }
+function postmanModel(){ const g = group(); g.scale.setScalar(1.15); const red = "#d8232f", blk = "#1d212b";
+ const wheels = [-.62,.62].map(x => { const w = group(g,x,.42,0); add(w, new T.TorusGeometry(.4,.055,8,26), lm(blk), 0,0,0); for (let i=0;i<4;i++) add(w, new T.BoxGeometry(.76,.025,.025), lm("#c6cbd4"), 0,0,0, false).rotation.z = i*.785; return w; });
+ [[[-.62,.42,0],[-.2,.98,0]],[[-.2,.98,0],[.42,.96,0]],[[.42,.96,0],[.62,.42,0]],[[-.62,.42,0],[.02,.42,0]],[[.02,.42,0],[-.2,.98,0]],[[.02,.42,0],[.42,.96,0]],[[.42,.96,0],[.4,1.2,0]]].forEach(([a,b]) => stick(g,red,a,b,.045));
+ stick(g,blk,[.4,1.2,-.22],[.4,1.2,.22],.035);
+ const rider = group(g);
+ for (const z of [-.13,.13]) { stick(rider,blk,[-.2,1.1,z],[.12,.86,z],.09); stick(rider,blk,[.12,.86,z],[.02,.46,z],.075); }
+ stick(rider,"#e8343f",[-.2,1.12,0],[.06,1.66,0],.2); ball(rider,"#f0c3a0",.14,1.95,0,.18); ball(rider,red,.12,2.06,0,.21,.13,.21); ball(rider,red,.3,2.02,0,.12,.03,.14);
+ const arm = group(rider,.02,1.58,.2); stick(arm,"#e8343f",[0,0,0],[.36,-.34,.02],.07);
+ stick(rider,"#e8343f",[.02,1.58,-.2],[.38,1.24,-.18],.07);
+ soft(rider, .42,.4,.3, lm("#c7a15a"), -.5,.9,0, .06);
+ const parcel = soft(LIFE, .5,.36,.42, lm("#b98b55"), 0,0,0, .03); parcel.visible = false;
+ g.userData = {wheels, arm, parcel}; return g; }
+
+/* ---- the topiary's night out: where it is depends on the hour; it walks between places, never through the house or car ---- */
+const DEN = {home:[8,5,-2.27], hedge:[-3,8.3,Math.PI], window:[-3.3,3.5,Math.PI/2], car:[-.6,7.6,0], inverter:[6.8,2.9,1.9]};
+const nightSpot = () => { if (sunAt(world.t).el > -3) return "home"; const h = world.t;
+ return h>=22 ? "hedge" : h>=12 ? "home" : h<2 ? "car" : h<3.5 ? "window" : h<5 ? "inverter" : "home"; };
+let dino = null;                                                  // {spot, path, gone, clock}
+function dinoStep(dt){
+ const d = FIXED.dino, want = nightSpot();
+ if (!dino) { const [x,z,r] = DEN[want]; d.position.set(x,0,z); d.rotation.y = r; dino = {spot:want, path:null, gone:0, clock:0}; return; }
+ if (act && act.name==="topiary") return;
+ if (want!==dino.spot && !dino.path) { const [x,z] = DEN[want];     // along the strip in front of the house
+   dino.path = route([[d.position.x,d.position.z],[d.position.x,4.2],[x,4.2],[x,z]]); dino.gone = 0; dino.v = 0; dino.spot = want; }
+ if (!dt) return;
+ if (dino.path) { const left = dino.path.len-dino.gone; dino.v = ease(dino.v, Math.min(2, .35+left), dt, 3); dino.gone += dino.v*dt; dino.clock += dt*dino.v*2.4;
+   const s = dino.path.at(dino.gone), step = Math.min(1, dino.v/1.5);
+   d.position.set(s.p.x, Math.abs(Math.sin(dino.clock))*.11*step, s.p.z); turn(d, s.r, dt, 4); d.rotation.z = Math.sin(dino.clock)*.045*step;
+   if (dino.gone >= dino.path.len) dino.path = null; }
+ else { dino.clock += dt; d.position.y = ease(d.position.y, 0, dt); turn(d, DEN[dino.spot][2], dt, 2.5);
+   d.rotation.z = ease(d.rotation.z, dino.spot==="home" ? 0 : Math.min(0, Math.sin(dino.clock*.8))*.14, dt, 3); }    // leans in for a look
+}
+const dinoHome = () => dino && dino.spot==="home" && !dino.path;
+
+/* ---- the acts: each returns a step(t, dt) that says false when it has finished ---- */
+const ACTS = {
+ birds:{when:e=>e.day && !e.rain && dinoHome(), make(){
+   FIXED.dino.updateMatrix();
+   const perch = [[.82,2.11,0],[-.3,1.43,.05],[.55,.17,.55]].slice(0, 1+Math.floor(between(0,3))).map(p => new T.Vector3(...p).applyMatrix4(FIXED.dino.matrix));
+   const from = new T.Vector3(between(-12,-7), between(9,12), between(2,9)), to = new T.Vector3(between(8,13), between(10,13), between(-6,4));
+   const col = oneOf(["#7a5b45","#3f6fb0","#8a8f99"]), birds = perch.map((p,i) => ({g:birdModel(i? oneOf(["#7a5b45","#3f6fb0","#8a8f99"]) : col), p, at:i*.7, stay:between(4,8), hop:between(0,6)}));
+   return (t) => { let left = 0;
+     birds.forEach(b => { const u = t-b.at, g = b.g, fly = 3; let flap = 0, pos;
+      if (u<0) { g.visible = false; left++; return; }
+      if (u<fly) { const k = u/fly, e = 1-(1-k)*(1-k); pos = from.clone().lerp(b.p,e); pos.y += Math.sin(k*Math.PI)*1.6; flap = 1; turn(g, Math.atan2(-(b.p.z-from.z), b.p.x-from.x), .2); left++; }
+      else if (u<fly+b.stay) { pos = b.p.clone(); const h = Math.sin((u+b.hop)*2.2); if (h>.82) pos.y += (h-.82)*1.4; g.rotation.y += Math.sin(u*.9+b.hop)*.03; left++; }
+      else if (u<fly*2+b.stay) { const k = (u-fly-b.stay)/fly; pos = b.p.clone().lerp(to,k*k); pos.y += Math.sin(k*Math.PI)*1.2; flap = 1; turn(g, Math.atan2(-(to.z-b.p.z), to.x-b.p.x), .2); left++; }
+      else { g.visible = false; return; }
+      g.visible = true; g.position.copy(pos); g.userData.wings.forEach((w,i) => w.rotation.x = flap ? (i?1:-1)*Math.sin(u*22)*.9 : (i?.35:-.35)); });
+     if (!left) birds.forEach(b => gone(b.g)); return left>0; }; }},
+
+ dog:{when:e=>!e.rain, make(){
+   const d = dogModel(), u = d.userData, size = d.scale.x; let goal = IN, mode = "enter", left = 0, goals = Math.floor(between(4,7)), v = 0, head = 1.1, lean = 0, tuck = 0, shown = 0, stride = 0;
+   const bf = group(); const wings = [-1,1].map(s => { const w = group(bf); ball(w, oneOf(["#ffd23e","#ff7aa2","#9be0ff"]), 0,0,s*.14,.13,.015,.14); return w; });
+   d.position.set(OUT[0],0,OUT[1]); d.rotation.y = Math.atan2(-(IN[1]-OUT[1]), IN[0]-OUT[0]);
+   return (t,dt) => {
+     const dx = goal[0]-d.position.x, dz = goal[1]-d.position.z, far = Math.hypot(dx,dz), moving = mode==="enter"||mode==="run"||mode==="home"||mode==="exit";
+     v = ease(v, moving ? Math.min(3.6, .8+far*2) : 0, dt, 4);
+     if (moving) { const go = Math.min(v*dt, far); if (far>.001) { d.position.x += dx/far*go; d.position.z += dz/far*go; turn(d, Math.atan2(-dz,dx), dt); }
+       if (far<.2) { if (mode==="enter") { mode = "run"; goal = lawn(); } else if (mode==="home") { mode = "exit"; goal = OUT; }
+         else if (mode==="exit") { gone(d); gone(bf); return false; } else { mode = oneOf(["sit","sniff","spin","sit"]); left = between(1.6,3); } } }
+     else { left -= dt; if (mode==="spin") d.rotation.y += dt*5; if (left<=0) { if (--goals>0) { goal = lawn(); mode = "run"; } else { goal = IN; mode = "home"; } } }
+     shown = mode==="exit" ? smooth(far/1.6) : Math.min(1, shown+dt*1.5); d.scale.setScalar(size*Math.max(.001,smooth(shown)));
+     stride += dt*(4+v*2.6); const step = Math.min(1, (v + (mode==="spin"?2:0))/2.5);
+     head = ease(head, mode==="sniff" ? .62 : 1.1, dt); lean = ease(lean, mode==="sit" ? .3 : mode==="sniff" ? -.18 : 0, dt); tuck = ease(tuck, mode==="sit" ? -1.2 : 0, dt);
+     u.legs.forEach((l,i) => l.rotation.z = Math.sin(stride + (i%3?Math.PI:0))*.65*step + (i>1 ? tuck : 0));
+     u.body.position.y = Math.abs(Math.sin(stride))*.08*step; u.body.rotation.z = lean;
+     u.head.position.y = head; u.tail.rotation.x = Math.sin(t*(mode==="sit"?11:7))*.55; u.tongue.visible = mode!=="sniff";
+     bf.visible = mode!=="exit" && t>1.5; bf.position.set(d.position.x+Math.cos(t*1.4)*1.3, 1.9+Math.sin(t*2.3)*.4, d.position.z+Math.sin(t*1.8)*1.1); wings.forEach((w,i) => w.rotation.x = (i?1:-1)*Math.abs(Math.sin(t*12)));
+     return true; }; }},
+
+ ducks:{when:e=>e.day, make(){
+   const r = route([OUT, IN, [-3.5,between(4,4.6)], [-.8,4.4], [0,6], [0,9], [1.9,11]]);
+   const mum = duck(null,1.45,"#8a6a48","#1f7a55"), kids = [...Array(3+Math.floor(between(0,3)))].map(() => duck(null,.82,"#ffd84a","#ffd84a"));
+   const slow = Math.floor(between(0,kids.length)), stopAt = between(5,9); let d = 0, v = 0;
+   return (t,dt) => { v = ease(v, t>stopAt && t<stopAt+2.4 ? 0 : 1.35, dt, 3); d += v*dt;                  // mum stops to count them
+     const step = v/1.35;
+     place(mum, r, d, Math.abs(Math.sin(t*6))*.05*step); mum.rotation.x = Math.sin(t*6)*.07*step; mum.visible = d<r.len-.02; fade(mum,1.45,d,r.len);
+     kids.forEach((k,i) => { let back = 1.35+i*.95; if (i===slow) back += 2.2*Math.sin(Math.PI*smooth((t-3)/7));
+       const kd = d-back; k.visible = kd>0 && kd<r.len-.02; place(k, r, kd, Math.abs(Math.sin(t*9+i))*.06); k.rotation.x = Math.sin(t*9+i)*.1; fade(k,.82,kd,r.len); });
+     if (d - 1.35 - kids.length*.95 - 3 > r.len) { gone(mum); kids.forEach(gone); return false; } return true; }; }},
+
+ postman:{when:e=>e.day, make(){
+   const g = postmanModel(), u = g.userData, inR = route([[2,11.6],[.1,9.2],[0,5],[-.3,3.3],[-.6,2.9]]), outR = route([[-.6,2.9],[-2,3.8],[-.9,5.4],[-.1,9],[2,11.6]]), v = 2.6, arrive = inR.len/v, wait = 2.6, leave = outR.len/v, size = g.scale.x;
+   return (t) => { let rolled;
+     if (t<arrive) { const k = t/arrive, d = inR.len*(k + k*k - k*k*k); place(g, inR, d); rolled = d; u.arm.rotation.z = 0; g.scale.setScalar(size*Math.max(.001,smooth(d/1.5))); }
+     else if (t<arrive+wait) { const k = t-arrive; u.arm.rotation.z = smooth((k-1)/.4)*(1.9+Math.sin(k*8)*.4); rolled = inR.len; turn(g, outR.at(0).r, .016, 5); u.parcel.visible = k>.7; u.parcel.position.set(-.55,0,2.45); }
+     else { const k = Math.min(1,(t-arrive-wait)/leave), d = outR.len*(2*k*k - k*k*k); place(g, outR, d); rolled = inR.len+d; u.arm.rotation.z = 0; g.scale.setScalar(size*Math.max(.001,smooth((outR.len-d)/1.5)));
+       if (k>=1) { g.visible = false; if (t > arrive+wait+leave+4) { gone(g); gone(u.parcel); return false; } } }
+     u.wheels.forEach(w => w.rotation.z = -rolled/.46); return true; }; }},
+
+ badger:{when:e=>!e.day, make(){
+   const g = badgerModel(), u = g.userData, size = g.scale.x, r = route([OUT, IN, [-5.6,between(3.6,4.6)], [-3.4,between(4.5,5.5)], [-4.6,between(6.2,6.8)], IN, OUT]);
+   const stops = [between(4,6), between(9,12)]; let d = 0, v = 0, pause = 0, n = 0, nose = 0, stride = 0;
+   return (t,dt) => { const sniffing = pause>0; if (sniffing) pause -= dt; else if (n<2 && d>stops[n]) { pause = between(1.8,3); n++; }
+     v = ease(v, sniffing ? 0 : 1.15, dt, 4); d += v*dt; stride += dt*v*6; nose = ease(nose, sniffing?1:0, dt, 4);
+     place(g, r, d, Math.abs(Math.sin(stride))*.04); fade(g,size,d,r.len);
+     u.head.position.y = .5 - nose*.24 + nose*Math.sin(t*10)*.03; u.head.rotation.y = nose*Math.sin(t*2.4)*.5;
+     u.legs.forEach((l,i) => l.rotation.z = Math.sin(stride + (i%3?Math.PI:0))*.5*Math.min(1,v));
+     if (d>=r.len-.01) { gone(g); return false; } return true; }; }},
+
+ hedgehog:{when:e=>!e.day || e.rain, make(){
+   const g = hedgehogModel(), u = g.userData, size = g.scale.x, r = route([OUT, IN, [-5.6,between(3.6,4.4)], [-3.4,between(4.6,5.6)], [-4.8,6.6], IN, OUT]), shy = between(4,7);
+   let d = 0, v = 0, curled = 0, done = false, stride = 0;
+   return (t,dt) => { if (!done && d>shy) { curled = 3; done = true; } if (curled>0) curled -= dt;
+     v = ease(v, curled>0 ? 0 : .85, dt, 5); d += v*dt; stride += dt*v*10;
+     place(g, r, d, Math.abs(Math.sin(stride))*.025); fade(g,size,d,r.len); u.face.scale.setScalar(Math.max(.001, ease(u.face.scale.x, curled>.6?0:1, dt, 8)));
+     if (d>=r.len-.01) { gone(g); return false; } return true; }; }},
+
+ balloon:{when:e=>e.day && !e.rain, make(){
+   const g = new T.Group(); SC3.add(g); const c = oneOf([["#e5484d","#ffd23e"],["#3b8ce8","#ffffff"],["#8b5cf6","#2fc98a"]]);
+   for (let i=0;i<10;i++) add(g, new T.SphereGeometry(1.05,6,14,i/10*2*Math.PI,2*Math.PI/10), lm(c[i%2]), 0,0,0, false).scale.y = 1.15;
+   soft(g, .5,.4,.5, lm("#8a6438"), 0,-2.05,0, .06); for (const x of [-.22,.22]) stick(g,"#3a3f4c",[x,-1.65,0],[x*2.6,-.8,0],.02); g.scale.setScalar(.9);
+   const y = between(8.5,10), way = Math.random()<.5?1:-1;
+   return (t) => { const fwd = new T.Vector3(); CAM.getWorldDirection(fwd); fwd.y = 0; fwd.normalize(); const x = way*(-13 + t*1.1);
+     g.position.set(0, y+Math.sin(t*.7)*.3, 0).addScaledVector(fwd,8).addScaledVector(new T.Vector3(-fwd.z,0,fwd.x), x);
+     if (t*1.1>26) { gone(g); return false; } return true; }; }},
+
+ topiary:{when:()=>true, make(){
+   const d = FIXED.dino, home = d.rotation.y, size = d.scale.x, leaves = [];
+   return (t,dt) => {                                                 // it only moves when you're not quite looking
+     if (t<1.2) d.rotation.z = Math.sin(t*22)*.04*t;
+     else if (t<3.2) { const k = (t-1.2)/2; d.position.y = Math.abs(Math.sin(k*Math.PI*2))*.9; d.rotation.y = home + Math.sin(k*Math.PI)*1.5; d.rotation.z = 0;
+       if (leaves.length<14 && Math.random()<.5) { const l = ball(LIFE,"#5f9455", d.position.x+between(-.6,.6), between(1,2.6), d.position.z+between(-.6,.6), .09,.02,.06); leaves.push(l); } }
+     else if (t<4) { d.position.y = 0; d.rotation.y = home; const k = (t-3.2)/.8; d.scale.set(size*(1+.12*Math.sin(k*Math.PI)), size*(1-.14*Math.sin(k*Math.PI)), size); }
+     else { d.scale.setScalar(size); d.rotation.y = home; }
+     leaves.forEach(l => { if (l.position.y>.04) { l.position.y -= dt*1.1; l.rotation.y += dt*5; l.position.x += Math.sin(t*4+l.position.z)*dt*.4; } });
+     if (t>7) { leaves.forEach(gone); return false; } return true; }; }},
+};
+const conditions = () => ({day: sunAt(world.t).el > -2, rain: world.weather==="Rain"});
+function start(name){ if (act) endAct(); const step = ACTS[name].make(); act = {name, step, t:0}; recent = [name, ...recent].slice(0,3); }
+function endAct(){ let t = act.t, guard = 0; while (act.step(t += .5, .5) && guard++<400); act = null; }         // run it to the end, so it tidies itself away
+function surprise(){ const e = conditions(), list = Object.keys(ACTS).filter(k => ACTS[k].when(e)); start(list[asked++ % list.length]); }
+function life(dt){
+ if (!LIFE) return;
+ dinoStep(dt);
+ if (!dt) return;
+ if (act) { act.t += dt; if (!act.step(act.t, dt)) { act = null; nextAct = frameT + between(15,45); } return; }
+ if (!env.visitors || frameT < nextAct) return;
+ const e = conditions(), list = Object.keys(ACTS).filter(k => ACTS[k].when(e)), fresh = list.filter(k => !recent.includes(k));
+ start(oneOf(fresh.length ? fresh : list));
+}
+
+mount();
+return { el: ROOT, update, surprise, render: () => R3.render(SC3, CAM), frame(dt) { frameT += dt; frame(dt); drawLabels(dt); } };
+}
+/* custom:powerengine-now-card: the new dashboard's Now page. What PowerEngine is doing, the picture of the house with
+ * the energy moving (picture.js), and the price of electricity. It only reads states; tapping a label opens that sensor.
+ *   solar: false   no solar panels          car: false   no car charger
+ * Picture and wildlife can each be switched off, per browser. */
+
+const PE_NOW_IDS = {
+  solar: "sensor.pe_state_solar_power", home: "sensor.pe_state_house_power", grid: "sensor.pe_state_grid_power",
+  batt: "sensor.pe_state_battery_power", car: "sensor.pe_state_ev_power", soc: "sensor.pe_state_battery_soc",
+  status: "sensor.pe_state_status", activity: "sensor.pe_state_activity", importRate: "sensor.pe_state_import_rate",
+  exportRate: "sensor.pe_state_export_rate",
+};
+const PE_THREE_URL = "/powerengine_card/three.min.js?v=160";
+const PE_PICTURE_KEY = "powerengine-now-picture";
+const PE_VISITORS_KEY = "powerengine-now-visitors";
+
+/** A state's number, or null when it is missing, unavailable or not a number. Pure. */
+function peNum(states, id) {
+  const s = states && states[id];
+  if (!s || s.state === null || s.state === "") return null;
+  const v = Number(s.state);
+  return Number.isFinite(v) ? v : null;
+}
+
+/** The live figures in kW and %, signs as PowerEngine publishes them (grid + buying, battery + supplying). Pure. */
+function peNowReadings(states, cfg) {
+  const o = cfg || {};
+  const kw = (id) => { const w = peNum(states, id); return w === null ? null : w / 1000; };
+  return {
+    solar: o.solar === false ? null : kw(PE_NOW_IDS.solar), home: kw(PE_NOW_IDS.home), grid: kw(PE_NOW_IDS.grid),
+    batt: kw(PE_NOW_IDS.batt), car: o.car === false ? null : kw(PE_NOW_IDS.car), soc: peNum(states, PE_NOW_IDS.soc),
+  };
+}
+
+/** {word, reason, problem, tone, doing} for the line above the picture. Pure. */
+function peNowStatus(states) {
+  const s = states && states[PE_NOW_IDS.status];
+  const word = !s || s.state === "unknown" || s.state === "unavailable" ? "Not running" : s.state;
+  const reason = (s && s.attributes && s.attributes.reason) || "";
+  const tone = word === "Active" ? "good" : word === "Passive" || word === "Paused" ? "warn" : word === "Not set up yet" ? "plain" : "bad";
+  const a = states && states[PE_NOW_IDS.activity];
+  const entries = (a && a.attributes && a.attributes.entries) || [];
+  let last = null;
+  for (const e of entries) if (!last || String(e.time) > String(last.time)) last = e;
+  // what it last decided: not shown as fact when it has stopped, and only as what it would do when it is not in control
+  let doing = last && tone !== "bad" ? String(last.text) : "";
+  if (doing && tone === "warn") doing = `Would be: ${doing}`;
+  return { word, reason: word === "Active" ? "" : reason, problem: tone === "bad", tone, doing };
+}
+
+/** "Import 7p until 07:00 (then 30p) · Export 15p"; "" when no price is known. Pure. */
+function pePriceLine(states) {
+  const imp = states && states[PE_NOW_IDS.importRate], exp = states && states[PE_NOW_IDS.exportRate];
+  const a = (imp && imp.attributes) || {}, e = (exp && exp.attributes) || {};
+  const p = (v) => `${Math.round(v * 100) / 100}p`;
+  const parts = [];
+  if (typeof a.pence === "number") {
+    let t = `Import ${p(a.pence)}`;
+    if (a.until) t += ` until ${a.until}${typeof a.next_rate_pence === "number" ? ` (then ${p(a.next_rate_pence)})` : ""}`;
+    parts.push(t);
+  }
+  if (typeof e.pence === "number") parts.push(`Export ${p(e.pence)}`);
+  return parts.join(" · ");
+}
+
+/** The sun at a moment and place: height and bearing in degrees, and the direction as [east, north, up]. Pure. */
+function peSunPosition(date, lat, lon) {
+  const r = Math.PI / 180, days = date.getTime() / 86400000 - 10957.5;            // days since 2000-01-01 12:00 UTC
+  const L = (280.46 + 0.9856474 * days) * r, g = (357.528 + 0.9856003 * days) * r;
+  const lam = L + (1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g)) * r, eps = 23.439 * r;
+  const ra = Math.atan2(Math.cos(eps) * Math.sin(lam), Math.cos(lam)), dec = Math.asin(Math.sin(eps) * Math.sin(lam));
+  const h = (280.46061837 + 360.98564736629 * days + lon) * r - ra, phi = lat * r;
+  const el = Math.asin(Math.sin(phi) * Math.sin(dec) + Math.cos(phi) * Math.cos(dec) * Math.cos(h));
+  const az = Math.atan2(-Math.sin(h) * Math.cos(dec), Math.sin(dec) * Math.cos(phi) - Math.cos(dec) * Math.sin(phi) * Math.cos(h));
+  return { el: el / r, az: (az / r + 360) % 360, v: [Math.cos(el) * Math.sin(az), Math.cos(el) * Math.cos(az), Math.sin(el)] };
+}
+
+/** The way the panels face, degrees from north, from a solar forecast sensor that says (azimuth and tilt attributes,
+ * 0 = north, -90 = east); south when nothing does. Pure. */
+function pePanelAzimuth(states) {
+  for (const id of Object.keys(states || {})) {
+    if (!id.startsWith("sensor.")) continue;
+    const a = states[id].attributes || {};
+    if (typeof a.azimuth === "number" && typeof a.tilt === "number" && Math.abs(a.azimuth) <= 180) return (360 - a.azimuth) % 360;
+  }
+  return 180;
+}
+
+/** "Clear", "Cloudy" or "Rain", from the first weather entity. Pure. */
+function peWeather(states) {
+  const id = Object.keys(states || {}).filter((k) => k.startsWith("weather.")).sort()[0];
+  const s = id ? states[id].state : "";
+  if (/rain|pouring|hail|snow/.test(s)) return "Rain";
+  return /cloud|fog|overcast/.test(s) ? "Cloudy" : "Clear";
+}
+
+let peThreePromise = null;
+/** three.js, served by the integration and fetched only when a picture is first wanted. */
+function peLoadThree() {
+  if (peThreePromise) return peThreePromise;
+  peThreePromise = new Promise((resolve, reject) => {
+    const before = window.THREE, script = document.createElement("script");
+    script.src = PE_THREE_URL;
+    script.onload = () => { const three = window.THREE; window.THREE = before; if (three) resolve(three); else reject(new Error("no THREE")); };
+    script.onerror = () => { peThreePromise = null; script.remove(); reject(new Error("three.js did not load")); };
+    document.head.appendChild(script);
+  });
+  return peThreePromise;
+}
+
+const peStored = (key) => { try { return window.localStorage.getItem(key) !== "off"; } catch (e) { return true; } };
+const peStore = (key, on) => { try { window.localStorage.setItem(key, on ? "on" : "off"); } catch (e) { /* private mode */ } };
+
+let pePicture = null;                                             // one WebGL picture for the life of the page
+const pePictureEnv = {
+  world: { t: 12, weather: "Clear", yaw: 0, problem: false, facing: "home" }, facing: 180, hasSolar: true, hasCar: true,
+  visitors: true, readings: { solar: null, home: null, grid: null, batt: null, car: null, soc: null }, lat: 52, lon: -1.5,
+  onTap: () => {},
+  read() { return this.readings; },
+  sunAt(t) { const d = new Date(); d.setHours(0, 0, 0, 0); return peSunPosition(new Date(d.getTime() + t * 3600000), this.lat, this.lon); },
+};
+
+const PE_NOW_CSS = `
+  :host { display: block; }
+  ha-card { overflow: hidden; border-radius: 16px; }
+  .head { padding: 12px 16px 10px; }
+  .state { display: flex; align-items: center; gap: 8px; font-size: 18px; font-weight: 600; }
+  .state i { width: 10px; height: 10px; border-radius: 50%; background: var(--secondary-text-color); }
+  .state.good i { background: var(--success-color, #43a047); }
+  .state.warn i { background: var(--warning-color, #ffa600); }
+  .state.bad i { background: var(--error-color, #db4437); }
+  .sub { margin-top: 2px; font-size: 13px; color: var(--secondary-text-color); }
+  .sub:empty { display: none; }
+  .stage { max-width: 520px; margin: 0 auto; }
+  .stage:empty { display: none; }
+  .flat { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: 8px; padding: 4px 16px 8px; }
+  .flat button { border: 0; border-radius: 12px; padding: 10px; background: var(--secondary-background-color); color: var(--primary-text-color);
+    font: inherit; font-size: 17px; font-weight: 600; cursor: pointer; }
+  .flat small { display: block; font-size: 11px; font-weight: 400; color: var(--secondary-text-color); }
+  .price { padding: 10px 16px 0; font-size: 14px; }
+  .price:empty { display: none; }
+  .opts { display: flex; justify-content: flex-end; gap: 4px; padding: 4px 8px 6px; }
+  .opts button { border: 0; background: none; padding: 8px; color: var(--secondary-text-color); font: inherit; font-size: 12px; cursor: pointer; }
+`;
+
+const PE_LABEL_IDS = { solar: PE_NOW_IDS.solar, home: PE_NOW_IDS.home, grid: PE_NOW_IDS.grid, car: PE_NOW_IDS.car, battery: PE_NOW_IDS.soc };
+
+class PowerEngineNowCard extends (typeof HTMLElement !== "undefined" ? HTMLElement : class {}) {
+  setConfig(config) {
+    this._config = config || {};
+    if (!this.shadowRoot) this.attachShadow({ mode: "open" });
+    this.shadowRoot.innerHTML = `<style>${PE_NOW_CSS}</style><ha-card>
+      <div class="head"><div class="state"><i></i><span></span></div><div class="sub doing"></div><div class="sub why"></div></div>
+      <div class="stage"></div><div class="flat" hidden></div><div class="price"></div>
+      <div class="opts"><button class="pic"></button><button class="wild"></button></div></ha-card>`;
+    this.shadowRoot.querySelector(".pic").addEventListener("click", () => { peStore(PE_PICTURE_KEY, !peStored(PE_PICTURE_KEY)); this._show(); });
+    this.shadowRoot.querySelector(".wild").addEventListener("click", () => { peStore(PE_VISITORS_KEY, !peStored(PE_VISITORS_KEY)); this._show(); });
+    this._key = "";
+  }
+
+  getCardSize() { return 8; }
+
+  set hass(hass) {
+    this._hass = hass;
+    this._update();
+  }
+
+  connectedCallback() {
+    this._onScreen = true;
+    this._visible = () => this._animate();
+    document.addEventListener("visibilitychange", this._visible);
+    if (typeof IntersectionObserver !== "undefined") {
+      this._io = new IntersectionObserver((e) => { this._onScreen = e[e.length - 1].isIntersecting; this._animate(); });
+      this._io.observe(this);
+    }
+    this._clock = setInterval(() => this._update(), 60000);
+    this._show();
+  }
+
+  disconnectedCallback() {
+    document.removeEventListener("visibilitychange", this._visible);
+    if (this._io) this._io.disconnect();
+    clearInterval(this._clock);
+    this._stop();
+  }
+
+  _more(entityId) {
+    this.dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId } }));
+  }
+
+  /** Put the picture, or the plain figures, on the card as this browser has chosen. */
+  _show() {
+    if (!this.shadowRoot || !this._config) return;
+    const on = peStored(PE_PICTURE_KEY) && !this._failed, root = this.shadowRoot;
+    root.querySelector(".pic").textContent = on ? "Hide picture" : "Show picture";
+    root.querySelector(".wild").textContent = peStored(PE_VISITORS_KEY) ? "Wildlife: on" : "Wildlife: off";
+    root.querySelector(".wild").hidden = !on;
+    root.querySelector(".flat").hidden = on;
+    this._key = "";
+    if (!on) {
+      this._stop();
+      root.querySelector(".stage").textContent = "";
+      this._update();
+      return;
+    }
+    peLoadThree().then((three) => {
+      if (!this.isConnected || !peStored(PE_PICTURE_KEY)) return;
+      this._apply();
+      if (!pePicture) pePicture = peMakePicture(three, pePictureEnv);
+      root.querySelector(".stage").appendChild(pePicture.el);
+      this._update();
+      this._animate();
+    }).catch((err) => {
+      console.warn("PowerEngine: the picture cannot be drawn", err);
+      this._failed = true;
+      this._show();
+    });
+  }
+
+  /** Copy what Home Assistant says into the picture's description of the house. */
+  _apply() {
+    const states = this._hass ? this._hass.states : {}, env = pePictureEnv, now = new Date();
+    const conf = (this._hass && this._hass.config) || {};
+    if (typeof conf.latitude === "number") { env.lat = conf.latitude; env.lon = conf.longitude; }
+    env.facing = pePanelAzimuth(states);
+    env.hasSolar = this._config.solar !== false;
+    env.hasCar = this._config.car !== false;
+    env.visitors = peStored(PE_VISITORS_KEY) && !this._still();
+    env.readings = peNowReadings(states, this._config);
+    env.onTap = (name) => this._more(PE_LABEL_IDS[name]);
+    env.world.t = now.getHours() + now.getMinutes() / 60;
+    env.world.weather = peWeather(states);
+    env.world.problem = peNowStatus(states).problem;
+  }
+
+  _still() {
+    return typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  }
+
+  _update() {
+    if (!this._hass || !this.shadowRoot || !this._config) return;
+    const states = this._hass.states, root = this.shadowRoot, status = peNowStatus(states);
+    root.querySelector(".state").className = `state ${status.tone}`;
+    root.querySelector(".state span").textContent = status.word;
+    root.querySelector(".doing").textContent = status.doing;
+    root.querySelector(".why").textContent = status.reason;
+    root.querySelector(".price").textContent = pePriceLine(states);
+    const r = peNowReadings(states, this._config);
+    const drawn = pePicture && pePicture.el.parentNode === root.querySelector(".stage");
+    if (drawn) {
+      this._apply();
+      const key = JSON.stringify([r, pePictureEnv.world, pePictureEnv.facing, pePictureEnv.hasCar, pePictureEnv.hasSolar]);
+      if (key !== this._key) { this._key = key; pePicture.update(); pePicture.render(); }
+    } else if (!root.querySelector(".flat").hidden) {
+      this._flat(r);
+    }
+  }
+
+  _flat(r) {
+    const box = this.shadowRoot.querySelector(".flat");
+    box.textContent = "";
+    const kw = (v) => (v === null ? "?" : `${Math.abs(v).toFixed(1)} kW`);
+    const tiles = [
+      this._config.solar === false ? null : ["solar", "Solar", kw(r.solar)],
+      ["home", "Home", kw(r.home)],
+      ["grid", r.grid === null ? "Grid" : r.grid < -0.08 ? "Selling" : "Buying", kw(r.grid)],
+      this._config.car === false ? null : ["car", "Car", kw(r.car)],
+      ["battery", r.batt === null || Math.abs(r.batt) < 0.08 ? "Battery" : r.batt < 0 ? `Charging ${kw(r.batt)}` : `Supplying ${kw(r.batt)}`,
+        r.soc === null ? "?" : `${Math.round(r.soc)}%`],
+    ].filter(Boolean);
+    for (const [name, label, value] of tiles) {
+      const b = document.createElement("button");
+      b.textContent = value;
+      const s = document.createElement("small");
+      s.textContent = label;
+      b.appendChild(s);
+      b.addEventListener("click", () => this._more(PE_LABEL_IDS[name]));
+      box.appendChild(b);
+    }
+  }
+
+  /** Run the animation only while the picture can be seen, at about 30 frames a second. */
+  _animate() {
+    const wanted = pePicture && this.isConnected && this._onScreen && !document.hidden && !this._still()
+      && this.shadowRoot && pePicture.el.parentNode === this.shadowRoot.querySelector(".stage");
+    if (!wanted) { this._stop(); return; }
+    if (this._raf) return;
+    let last = performance.now();
+    const step = (now) => {
+      this._raf = requestAnimationFrame(step);
+      if (now - last < 30) return;
+      const dt = Math.min(0.1, (now - last) / 1000);
+      last = now;
+      pePicture.frame(dt);
+    };
+    this._raf = requestAnimationFrame(step);
+  }
+
+  _stop() {
+    if (this._raf) cancelAnimationFrame(this._raf);
+    this._raf = 0;
+  }
+}
+
+if (typeof customElements !== "undefined" && !customElements.get("powerengine-now-card")) {
+  customElements.define("powerengine-now-card", PowerEngineNowCard);
+}
+if (typeof module !== "undefined") {
+  module.exports = { ...module.exports, peNum, peNowReadings, peNowStatus, pePriceLine, peSunPosition, pePanelAzimuth, peWeather, PE_NOW_IDS };
+}
+})();

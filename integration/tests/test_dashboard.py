@@ -76,3 +76,22 @@ async def test_without_lovelace_nothing_breaks_and_it_is_added_when_lovelace_arr
     await entry.runtime_data.check()                                      # the once-a-minute check
     assert dashboard.URL_PATH in hass.data[LOVELACE_DATA].dashboards and dashboard.URL_PATH in panels(hass)
     await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_the_new_dashboard_is_listed_only_while_the_engine_writes_it(hass, tmp_path, monkeypatch):
+    entry = await setup(hass, tmp_path, monkeypatch)
+    assert dashboard.NEW_URL_PATH not in panels(hass)
+    (tmp_path / dashboard.NEW_FILE).write_text("views:\n  - title: Now\n    path: now\n")
+    await entry.runtime_data.check()
+    panel = panels(hass)[dashboard.NEW_URL_PATH]
+    assert panel.sidebar_title == "Power Engine new" and not panel.require_admin
+    assert sorted(["Power Engine new", "Power Engine"]) == ["Power Engine", "Power Engine new"]   # listed right below
+    ours = hass.data[LOVELACE_DATA].dashboards[dashboard.NEW_URL_PATH]
+    assert (await ours.async_load(True))["views"][0]["path"] == "now"
+    (tmp_path / dashboard.NEW_FILE).unlink()
+    await entry.runtime_data.check()
+    assert dashboard.NEW_URL_PATH not in panels(hass) and dashboard.URL_PATH in panels(hass)
+    (tmp_path / dashboard.NEW_FILE).write_text("views: []\n")
+    await entry.runtime_data.check()
+    await hass.config_entries.async_unload(entry.entry_id)
+    assert dashboard.NEW_URL_PATH not in panels(hass) and dashboard.URL_PATH not in panels(hass)

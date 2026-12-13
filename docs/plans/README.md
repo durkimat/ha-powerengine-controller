@@ -26,6 +26,7 @@ rules and for what the code does now, and GitHub issues are the backlog.
 | [engine-v2-holds-1.md](engine-v2-holds-1.md) | Every hold of the new approach on the seven test days: conditions at the time and why the engine held | Judging whether Hold is a missed opportunity |
 | [engine-v2-2-beta.md](engine-v2-2-beta.md) | The "2.2 beta" profile: corridor, Hold only for the car and reserve, free-power arbitrage, two levies; measurements and ablation | Changing or judging the 2.2 beta profile |
 | [demo-and-easier-install.md](demo-and-easier-install.md) | Demo mode design, install simplification, steps A1–D1, decisions, risks | Demo or install work (#192), the native integration (#177) |
+| [new-dashboard.md](new-dashboard.md) | The redesigned dashboard built beside the old one: where every current card goes, theme rules, the 3D picture, stages and review checks | Any work on the new dashboard |
 
 Keep these up to date: when a step lands, update the plan's Status box in the same PR.
 

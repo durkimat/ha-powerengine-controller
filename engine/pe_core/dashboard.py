@@ -18,6 +18,7 @@ SOURCE = os.path.join(os.path.dirname(os.path.dirname(__file__)), "dashboard", "
 BEGIN_MARKER = "# BEGIN energy-flow (generated from your configuration; edits here are replaced)"
 END_MARKER = "# END energy-flow"
 VIEW_MARKS = ("# BEGIN view-engine-", "# END view-engine-")      # round an engine page; never written out
+NEW_FILE = "dashboard-new.yaml"      # the redesigned dashboard (newdash.py), written only while it is switched on
 
 
 def _num(value) -> str:
@@ -81,6 +82,31 @@ def render(text: str, card: str | None = None, names: dict[str, str] | None = No
         text = _without_view(text, "v2" if engine == "v1" else "v1")
     text = "\n".join(ln for ln in text.split("\n") if not ln.strip().startswith(VIEW_MARKS))
     return fill(text, names)
+
+
+def sync_new_dashboard(target: str, wanted: bool) -> bool:
+    """The new dashboard beside `target` (dashboard-new.yaml), made from it while `wanted`, else removed: the
+    integration shows its side panel entry exactly while the file exists. Returns True if anything changed."""
+    new = os.path.join(os.path.dirname(target), NEW_FILE)
+    if not wanted:
+        try:
+            os.remove(new)
+            return True
+        except FileNotFoundError:
+            return False
+    from .newdash import render as render_new
+    with open(target, encoding="utf-8") as fh:
+        text = render_new(fh.read())
+    try:
+        with open(new, encoding="utf-8") as fh:
+            if fh.read() == text:
+                return False
+    except FileNotFoundError:
+        pass
+    with open(new + ".tmp", "w", encoding="utf-8") as fh:
+        fh.write(text)
+    os.replace(new + ".tmp", new)
+    return True
 
 
 def sync_dashboard(target: str, source: str = SOURCE, card: str | None = None,

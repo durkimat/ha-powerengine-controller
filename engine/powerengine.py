@@ -90,7 +90,7 @@ from pe_core.control import KINDS, Write, readback_mismatches, release, writes_n
 from pe_core.costbook import KEEP_DAYS, MIN_MEASURE_DAYS, CostBook, cost_entity_states
 from pe_core.costbook import REVALUE_DAYS as SIM_DAYS
 from pe_core.costs import METHOD_VERSION, waterfall
-from pe_core.dashboard import energy_flow_card, sync_dashboard
+from pe_core.dashboard import energy_flow_card, sync_dashboard, sync_new_dashboard
 from pe_core.decide import GRID_CHARGE, HOLD, SELF_USE, cheap_limit, decide, pre_axle_reserve
 from pe_core.demo.gate import DemoGate
 from pe_core.demo.pack import load_pack as load_demo_pack
@@ -4971,6 +4971,9 @@ class Engine:
                 engine = self._engine_name() if self.cfg is not None and not self._demo else None
                 if sync_dashboard(target, card=self._energy_flow_card(), names=self._names(), engine=engine):
                     self.log(f"Dashboard updated: {target} (refresh the PowerEngine dashboard to see it)")
+                new = self.cfg is not None and self.cfg.features.get("new_dashboard", False)
+                if sync_new_dashboard(target, new):
+                    self.log(f"New dashboard {'written' if new else 'removed'} beside {target}")
             except OSError as err:
                 self.log(f"Could not write the dashboard file {target}: {err}", level="WARNING")
 
