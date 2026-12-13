@@ -2,6 +2,19 @@
 
 Every release lists **Behaviour changes** (anything that changes what PowerEngine does to your system) first.
 
+## 0.9.260 (beta)
+
+### Behaviour changes
+
+No change to planning, control or cost figures. Restart Home Assistant after updating.
+
+Two fixes to the Today chart on the new dashboard:
+
+- **Prices** were shown half an hour early, so a cheap half-hour could look like a dear one. The chart now shows the
+  price each half-hour was costed at, including past days' figures.
+- **The action strip** showed "Changed" whenever the action switched a few seconds into a half-hour. It now shows the
+  action that ran for most of it, for half-hours recorded from this update on.
+
 ## 0.9.259 (beta)
 
 ### Behaviour changes
