@@ -3992,9 +3992,9 @@ class Engine:
         if not window:
             return None
         inv = self._inverter()
-        # the battery's own maximum charge rate. Not the current setting's limit: that is only what the register holds
-        # (12 Dec 2026: 6553.5 A was written)
-        cur = float(round(self._params(conversion=False).max_charge_kw * 1000 / inv.volts))
+        # the configured maximum charge rate, as remote control asks for: not the learned one (13 Dec 2026: 92 A for
+        # a 100 A battery) and not the setting's own limit, which is only what the register holds (6553.5 A)
+        cur = float(round(self._control_params().max_charge_kw * 1000 / inv.volts))
         top = inv.charge_current_max()
         if top:
             cur = min(cur, float(top))

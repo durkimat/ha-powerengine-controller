@@ -82,3 +82,28 @@ def test_a_window_that_will_not_stick_is_written_twice_then_given_up_and_said_on
     e.writes = [Write("timed_charge_current", 100.0, "number")]
     e._standing_keep(t + timedelta(minutes=100))
     assert len(e.ran) == 3
+
+
+def test_the_window_charges_at_the_configured_rate_not_the_measured_one():
+    from types import SimpleNamespace
+
+    from powerengine import PowerEngine
+
+    class Engine(PowerEngine):
+        def __init__(self):
+            pass
+
+        def _standing_window(self):
+            return {0, 1}
+
+        def _inverter(self):
+            return SimpleNamespace(volts=52.0, charge_current_max=lambda: None,
+                                   standing_writes=lambda e, h, w, cur: cur)
+
+        def _control_params(self, readings=None):
+            return SimpleNamespace(max_charge_kw=5.2)
+
+        def _params(self, *a, **kw):
+            return SimpleNamespace(max_charge_kw=4.8)
+
+    assert Engine()._standing_writes({}, {}) == 100.0
