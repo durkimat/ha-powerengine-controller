@@ -167,6 +167,18 @@ by the 60 A fuse)". The plan models the same limit (`grid_charge_kw`), so the li
 | A site/inverter change | `_site_guard` | Switch to Passive, flag a retest |
 | Attributes under 16 KB | `_publish_state` | Warning above 15,000 bytes |
 
+## The standing overnight window
+
+With `standing_charge_window` on, what RAM control sends inside the window (`pe_core/standing.py`, `SlotWatch`):
+
+| Decision inside the window | Sent |
+|---|---|
+| Charge at full power | Off: the inverter's own charge window charges |
+| ...and the battery is not taking 1,000 W within 3 minutes | Force charge for the rest of that window, and a notification |
+| Charge at a lower power (fuse limit, or the BMS limit under 1,000 W), or begun at 95% or more | Force charge |
+| Hold, or idle | Force charge at 0 W |
+| Sell, or a grid event | Force discharge |
+
 ## Six-slot inverters
 
 Where the windows are switched on and off by one register (`slot_switches` in the inverter definition), "closing the

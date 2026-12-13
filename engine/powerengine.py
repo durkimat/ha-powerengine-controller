@@ -91,7 +91,7 @@ from pe_core.costbook import KEEP_DAYS, MIN_MEASURE_DAYS, CostBook, cost_entity_
 from pe_core.costbook import REVALUE_DAYS as SIM_DAYS
 from pe_core.costs import METHOD_VERSION, waterfall
 from pe_core.dashboard import energy_flow_card, sync_dashboard
-from pe_core.decide import HOLD, SELF_USE, cheap_limit, decide, pre_axle_reserve
+from pe_core.decide import GRID_CHARGE, HOLD, SELF_USE, cheap_limit, decide, pre_axle_reserve
 from pe_core.demo.gate import DemoGate
 from pe_core.demo.pack import load_pack as load_demo_pack
 from pe_core.demo.world import DemoWorld
@@ -3270,6 +3270,10 @@ class Engine:
             want = ram.apply_ceiling(now, want)                      # ...nor above a step-down after a miss
             self._note_bms_cap(capped)
             active = self.mode.effective == "active"
+            by_window = self._standing_charges(r, decision, want, active)
+            if by_window:                                            # the inverter's own charge window does it
+                want = ramcontrol.Command(rctest.OPTION_OFF, 0)
+            text = "Off (the inverter's charge window is charging)" if by_window else want.text()
             if self._test_running():
                 self._ram_forget()                             # the test drives remote control itself
             elif active and not getattr(self, "_halted", False):
@@ -3315,12 +3319,13 @@ class Engine:
                 self._simulate_windows(r, decision, p)          # what timed windows would have written meanwhile
             sent = ram.sent
             self._publish_method("ram_remote", {
-                "command": sent.text() if sent and active else want.text() + (" (would send)" if not active else ""),
+                "command": (text if by_window else
+                            sent.text() if sent and active else want.text() + (" (would send)" if not active else "")),
                 "last_sent": ram.sent_at.isoformat(timespec="seconds") if ram.sent_at else None,
                 "entities": rc})
             self._publish_if_changed("diag_control", "RAM remote control", {
-                "decision": decision.action, "strategy": "ram_remote", "command": want.text(),
-                "rows": [{"kind": "remote control", "slot": "", "want": want.text(),
+                "decision": decision.action, "strategy": "ram_remote", "command": text,
+                "rows": [{"kind": "remote control", "slot": "", "want": text,
                           "now": sent.text() if sent else "unknown"}],
                 "writes": [w.as_dict() for w in want.writes()], "following": ram.follow})
         except Exception as err:
@@ -4010,6 +4015,35 @@ class Engine:
         let its charge window charge from the grid."""
         window = self._standing_window()
         return bool(window) and standing.in_window(now_local, window) and bool(self._slot_map())
+
+    def _standing_charges(self, r, decision, want, active):
+        """True while a full-power charge inside the standing window is left to the inverter's own charge window
+        (remote control Off). If the battery then isn't charging within a few minutes, False for the rest of that
+        window (remote control charges it) and said once."""
+        window = self._standing_window()
+        if not window:
+            return False
+        watch = self.__dict__.get("_slot_watch")
+        if watch is None:
+            watch = self._slot_watch = standing.SlotWatch()
+        now_local = r.now.astimezone(self.tz) if self.tz else r.now
+        wanted = bool(
+            active and not getattr(self, "_halted", False) and not self._test_running()
+            and decision.action == GRID_CHARGE and decision.power_w is None       # a slower charge needs RAM
+            and want.watts >= standing.SLOT_CHARGING_W                            # ...as does one the BMS holds low
+            and getattr(self, "_standing_tries", 0) < STANDING_TRIES and self._slot_map())
+        was_on = watch.on
+        verdict = watch.step(r.now, standing.in_window(now_local, window), wanted, r.battery_soc, r.battery_power)
+        if verdict == "failed":
+            msg = (f"The inverter's charge window did not start charging (battery {round(r.battery_power or 0)} W, "
+                   f"+ discharging; SoC {r.battery_soc}), so PowerEngine is charging it by remote control instead "
+                   "for the rest of this window. Check the charge window and current in the inverter.")
+            self.log(msg, level="WARNING")
+            self._notify("health", (f"standing:slot_not_charging:{now_local.date()}",
+                                    "PowerEngine: inverter charge window did not charge", msg))
+        elif verdict == "slot" and not was_on:
+            self.log("Charging is left to the inverter's charge window; remote control takes over if it does not start")
+        return verdict == "slot"
 
     def _standing_keep(self, now):
         """While in control, check the standing window is still what the inverter holds (every 10 minutes) and write it

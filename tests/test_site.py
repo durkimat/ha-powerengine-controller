@@ -75,8 +75,9 @@ def test_site_options_lists_every_choice_compactly():
     opts = site_options()
     assert set(opts) == {"inverter", "ev_charger", "car", "tariff", "forecast", "events"}
     solis = opts["inverter"][0]
-    assert solis["id"] == "solis" and solis["status"] == "verified" and solis["verified_firmware"] == ["420044"]
-    assert solis["firmware_variants"] == ["420044"] and "Solis" in solis["name"]
+    assert solis["id"] == "solis" and solis["status"] == "verified"
+    assert solis["verified_firmware"] == ["420044", "510052"]
+    assert solis["firmware_variants"] == ["420044", "510052"] and "Solis" in solis["name"]
     assert [o["id"] for o in opts["tariff"]] == ["auto", "edf", "octopus"]
     assert {o["id"]: o["status"] for o in opts["tariff"]}["octopus"] == "community"
     assert [o["id"] for o in opts["ev_charger"]] == ["zappi", "none"]
@@ -305,7 +306,8 @@ def test_the_retest_flag_is_kept_in_a_file_and_can_be_cleared(make):
 def test_solis_is_verified_on_its_firmware():
     from pe_core.adapters.definition import load_definition
     d = load_definition("solis")
-    assert d["status"] == "verified" and d["verified_firmware"] == ["420044"] and d.get("firmware_entity") is None
+    assert d["status"] == "verified" and d.get("firmware_entity") is None
+    assert d["verified_firmware"] == ["420044", "510052"]
 
 
 @pytest.mark.parametrize("extra, fragment", [

@@ -109,7 +109,8 @@ A definition may add `slot_switches:` for firmware where each window has an on/o
 slots). It is used instead of `timed_slots` when the entity in its `mask` exists, so the choice follows the plugin picked in
 SolaX Modbus. On it PowerEngine drives RAM remote control, keeps the slots switched off, and can hold the standing
 overnight charge window in slot 1 (charge times, current, target level, then the on/off register). It does not plan timed
-windows on this layout and refuses the timed-window supervised tests. It has not yet been run on an inverter.
+windows on this layout and refuses the timed-window supervised tests. On firmware 510052 (13 Dec 2026) remote control
+charge and discharge worked and the standing window's settings were written and read back.
 
 ## Checking a new file
 

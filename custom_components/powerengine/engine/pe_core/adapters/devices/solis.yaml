@@ -15,7 +15,7 @@ model: S5-EH1P6K-L (SolaX Modbus)
 # community (reported working by someone else) or draft (written, not yet run). `verified_firmware` lists the
 # versions it was proven on.
 status: verified
-verified_firmware: ["420044"]
+verified_firmware: ["420044", "510052"]
 # Where the inverter reports its own firmware, if it does ({domain, tail}, found by name like the RC entities).
 # The SolaX Modbus Solis plugin has no such entity, so none is named here and the firmware is set by hand in `site:`.
 # firmware_entity: {domain: sensor, tail: firmware_version}
@@ -129,7 +129,8 @@ timed_slots:
 # decides which entities there are, so nothing needs setting here). On this layout a window only acts while its slot
 # is switched on, and each slot has its own current and target charge level. PowerEngine uses it for RAM control
 # (all slots switched off) and the standing overnight charge window (slot 1); it does not plan timed windows on it.
-# Read from the plugin's source on 12 Dec 2026; NOT YET RUN on an inverter.
+# Read from the plugin's source on 12 Dec 2026. On firmware 510052 (13 Dec 2026): remote control charge and discharge
+# worked, and the standing window's settings were written and read back.
 slot_switches:
   count: 6
   suffix: "_{n}"
@@ -199,6 +200,10 @@ firmware:
   variants:
     - match: "420044"
       note: S5-EH1P6K-L as installed. The base definition applies unchanged.
+      override: {}
+    - match: "510052"
+      note: S5-EH1P6K-L after the upgrade to six slots (SolaX Modbus "solis_fb00" plugin). The slot layout above is
+        chosen by which entities that plugin creates, so there is nothing to override.
       override: {}
     # Example (not active): a later firmware that accepts a higher force power and a different mode-select
     # name. Copy, adjust, and uncomment.
