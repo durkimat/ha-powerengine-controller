@@ -4,6 +4,8 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
+from pe_core.energy import HalfHour
+from pe_core.readings import Readings
 from pe_core.todayview import day_bounds, today_view
 
 UK = ZoneInfo("Europe/London")
@@ -31,6 +33,29 @@ def test_recorded_then_planned_and_nothing_made_up():
     assert (view["soc"][10], view["act"][10]) == (92, "grid_charge")           # the running one is the plan's
     assert view["price"][11] == 7.0 and view["car"][11] is None
     assert view["soc"][12] is None
+
+
+def test_the_price_is_the_one_the_half_hour_was_priced_at_and_a_change_shows_what_ran_longest():
+    now = datetime(2026, 12, 13, 5, 10, tzinfo=timezone.utc)
+    # the last reading seen (import_rate) is the next half-hour's dear one; the record was priced at the cheap one
+    view = today_view([_rec(8, import_rate=0.28841, v={"act": 0.0666}, cmd="mixed", cmd_main="export"),
+                       _rec(9, cmd="mixed")], [], now, UK)
+    assert view["price"][8] == 6.66 and view["act"][8] == "export"
+    assert view["act"][9] == "mixed"                                          # recorded before this was kept
+
+
+def test_a_half_hour_keeps_how_long_each_action_ran():
+    hh = HalfHour(datetime(2026, 12, 13, tzinfo=timezone.utc))
+    r = Readings(now=hh.start, battery_soc=50.0)
+    hh.note("grid_charge", 5.0)
+    hh.add(r, 10)
+    hh.note("export", 5.0)                                     # switches a few seconds in
+    hh.add(r, 1790)
+    assert (hh.cmd, hh.as_dict()["cmd_main"]) == ("mixed", "export")
+    steady = HalfHour(hh.start)
+    steady.note("export", 5.0)
+    steady.add(r, 1800)
+    assert steady.cmd == "export" and "cmd_main" not in steady.as_dict()
 
 
 def test_days_when_the_clocks_change():

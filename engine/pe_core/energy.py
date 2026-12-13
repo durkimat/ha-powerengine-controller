@@ -88,6 +88,8 @@ class HalfHour:
     temp_c: float | None = None        # outside temperature (Open-Meteo), for learning
     tb_c: float | None = None          # estimated battery temperature
     noted: bool = False
+    acting: str | None = None                             # the action in force now (the last one noted)
+    cmd_s: dict = field(default_factory=dict)             # seconds each action was in force
     bms_lim: dict = field(default_factory=dict)   # whole SoC % (80+) -> lowest BMS charge limit seen there, W
     miss: dict = field(default_factory=dict)      # seconds not counted, by why (a reading missing, a gap, a late start)
     bms_min_w: float | None = None     # lowest BMS charge limit seen this half-hour at any level, W (cold learning)
@@ -115,6 +117,7 @@ class HalfHour:
         elif kw is not None and self.cmd_kw is not None:
             self.cmd_kw = min(self.cmd_kw, kw)
         self.noted = True
+        self.acting = action
 
     def add(self, r: Readings, dt_s: float) -> None:
         if self.soc_start is None:
@@ -128,6 +131,8 @@ class HalfHour:
             self.standing = r.standing_charge
         if dt_s <= 0:
             return
+        if self.acting is not None:
+            self.cmd_s[self.acting] = self.cmd_s.get(self.acting, 0.0) + dt_s
         absent = [name for name, v in (("grid_power", r.grid_power), ("battery_power", r.battery_power),
                                        ("house_power", r.house_power)) if v is None]
         if absent:
@@ -164,6 +169,8 @@ class HalfHour:
             "axle_s": self.axle_s, "free": self.free, "import_rate": self.import_rate,
             "export_rate": self.export_rate, "standing": self.standing, "cmd": self.cmd, "cmd_kw": self.cmd_kw,
             "temp_c": self.temp_c, "tb_c": self.tb_c}.items()})
+        if self.cmd == "mixed" and self.cmd_s:                # which of them ran longest (the Today chart's strip)
+            d["cmd_main"] = max(self.cmd_s, key=self.cmd_s.get)
         if self.bms_min_w is not None:
             d["bms_min_w"] = self.bms_min_w
         if self.bms_lim:

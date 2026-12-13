@@ -39,14 +39,16 @@ def today_view(records: list[dict], slots, now: datetime, tz) -> dict:
         i = index(datetime.fromisoformat(rec["start"]))
         if i is None or i >= current:
             continue
-        rate = (rec.get("v") or {}).get("import_rate", rec.get("import_rate"))
+        # the rate the half-hour was priced at (`v.act`, from the rate list). The record's own `import_rate` is the last
+        # reading seen, which is taken just after the half-hour ends: the next one's price.
+        rate = (rec.get("v") or {}).get("act", rec.get("import_rate"))
         out["soc"][i] = _r(rec.get("soc_end"), 0)
         out["solar"][i] = _r(rec.get("solar"))
         out["house"][i] = _r(rec.get("house"))
         out["car"][i] = _r(rec.get("car"))
         out["grid"][i] = _r((rec.get("grid_import") or 0.0) - (rec.get("grid_export") or 0.0))
         out["price"][i] = None if rate is None else round(rate * 100, 2)
-        out["act"][i] = rec.get("cmd")
+        out["act"][i] = rec.get("cmd_main") or rec.get("cmd")     # a half-hour with a change: what ran longest
     for ps in slots or []:
         i = index(ps.slot.start)
         if i is None or i < current:
