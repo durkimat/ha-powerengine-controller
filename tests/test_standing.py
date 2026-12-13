@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from pe_core import standing
 
@@ -107,3 +107,70 @@ def test_the_window_charges_at_the_configured_rate_not_a_measured_or_remote_cont
             return SimpleNamespace(max_charge_kw=4.8)
 
     assert Engine()._standing_writes({}, {}) == 100.0
+
+
+def test_a_full_charge_is_left_to_the_window_while_it_charges():
+    w, t = standing.SlotWatch(), datetime(2026, 12, 13, 23, 0)
+    assert w.step(t, True, True, 40, 0) == "slot"
+    for m in range(1, 30):
+        assert w.step(t + timedelta(minutes=m), True, True, 40 + m, -5000) == "slot"
+
+
+def test_a_window_that_does_not_charge_hands_over_once_until_the_next_night():
+    w, t = standing.SlotWatch(), datetime(2026, 12, 13, 23, 0)
+    got = [w.step(t + timedelta(minutes=m), True, True, 40, 0) for m in range(6)]
+    assert got == ["slot", "slot", "slot", "failed", "ram", "ram"]
+    assert w.step(t + timedelta(minutes=10), True, False, 40, 0) == "ram"
+    assert w.step(t + timedelta(minutes=11), True, True, 40, 0) == "ram"          # still this night
+    assert w.step(t + timedelta(hours=8), False, False, 40, 0) == "ram"
+    assert w.step(t + timedelta(days=1), True, True, 40, 0) == "slot"
+
+
+def test_it_stopping_part_way_hands_over_and_a_tapering_battery_does_not():
+    w, t = standing.SlotWatch(), datetime(2026, 12, 14, 1, 0)
+    w.step(t, True, True, 60, 0)
+    w.step(t + timedelta(minutes=1), True, True, 61, -5000)
+    got = [w.step(t + timedelta(minutes=m), True, True, 61, None) for m in (2, 3, 4, 5)]
+    assert got == ["slot", "slot", "slot", "failed"]
+    w = standing.SlotWatch()
+    w.step(t, True, True, 90, 0)
+    assert all(w.step(t + timedelta(minutes=m), True, True, 96, -200) == "slot" for m in range(1, 20))
+    assert standing.SlotWatch().step(t, True, True, 95, 0) == "ram"               # nothing to judge it by
+
+
+def test_the_engine_leaves_only_a_full_power_charge_to_the_window_and_says_when_it_does_not_start():
+    from types import SimpleNamespace
+
+    from powerengine import PowerEngine
+
+    from pe_core.decide import GRID_CHARGE, HOLD
+
+    class Engine(PowerEngine):
+        def __init__(self):
+            self.tz, self.logged, self.told = None, [], []
+
+        def _standing_window(self):
+            return NIGHT
+
+        def _slot_map(self):
+            return True
+
+        def _test_running(self):
+            return False
+
+        def log(self, msg, **kw):
+            self.logged.append(msg)
+
+        def _notify(self, event, msg):
+            self.told.append(msg)
+
+    e, t = Engine(), datetime(2026, 12, 13, 23, 0)
+    want = SimpleNamespace(watts=5000)
+
+    def step(m, action=GRID_CHARGE, power=None, active=True):
+        r = SimpleNamespace(now=t + timedelta(minutes=m), battery_soc=40, battery_power=0)
+        return e._standing_charges(r, SimpleNamespace(action=action, power_w=power), want, active)
+
+    assert not step(0, HOLD) and not step(0, power=3000) and not step(0, active=False)
+    assert [step(m) for m in range(5)] == [True, True, True, False, False]
+    assert len(e.told) == 1 and "did not charge" in e.told[0][1]

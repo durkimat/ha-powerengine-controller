@@ -470,7 +470,7 @@ def test_a_definition_with_a_bad_value_is_refused_with_a_clear_message():
         (lambda d: d["ram"]["tests"].pop("rc_hold"), "missing ['rc_hold']"),
         (lambda d: d["ram"]["tests"].update(rc_hold="Sideways"), "ram.tests.rc_hold"),
         (lambda d: d["capabilities"].update(supports_ram=False, supports_timed_slots=False), "RAM remote control"),
-        (lambda d: d["firmware"]["variants"].append({"override": {}}), "firmware.variants[1]"),
+        (lambda d: d["firmware"]["variants"].append({"override": {}}), "firmware.variants[2]"),
         (lambda d: d["ram"]["entities"]["rc_mode"].update(domain=7), "ram.entities.rc_mode.domain"),
     ]
     for edit, text in cases:

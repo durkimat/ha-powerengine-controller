@@ -3,17 +3,57 @@
 With remote control the inverter holds nothing between commands: if Home Assistant, the Modbus link or PowerEngine
 itself stops, the inverter drops to plain Self-Use and the battery is never refilled overnight (11 Dec 2026: 44 hours
 of that). One charge window over the fixed overnight hours, written once and read back, makes the inverter charge by
-itself whatever happens to the control. While PowerEngine is running it never lets that window act on its own: an idle
-decision inside the window is sent as Hold (force charge at 0 W) instead of "inverter's own mode".
+itself whatever happens to the control. While PowerEngine is running the window only acts when PowerEngine lets it: an
+idle decision inside the window is sent as Hold (force charge at 0 W) instead of "inverter's own mode", and a charge at
+full power is left to the window itself (remote control Off), watched by SlotWatch: if the battery is not charging
+within a few minutes PowerEngine charges it by remote control instead.
 
 Pure functions: the window as per-slot times, the writes that make the inverter hold it, and whether a time falls in it.
 """
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 
 CHARGE_SLOT_1 = 1           # the slot on/off register with only the first charge slot on
+SLOT_CHARGING_W = 1000      # the battery taking at least this: the window is charging it
+SLOT_PATIENCE = timedelta(minutes=3)    # not charging for this long: remote control takes over
+SLOT_FULL_SOC = 95          # from here the charge tapers off, so little power says nothing
+
+
+class SlotWatch:
+    """Who does a full-power charge inside the standing window: the inverter's own charge window, or remote control.
+
+    step() answers "slot" (send remote control Off and let the window charge), "ram" (control as usual) or "failed"
+    (the window did not charge; returned once, then "ram" for the rest of that night)."""
+
+    def __init__(self):
+        self.on = False                       # the window has been left to charge
+        self.failed = False                   # it did not, so not tried again until the next window
+        self.idle_since: datetime | None = None
+
+    def step(self, now: datetime, inside: bool, wanted: bool, soc: float | None, battery_w: float | None) -> str:
+        """inside: now is in the window. wanted: a full-power charge is wanted and the window can do it.
+        battery_w is + discharging."""
+        if not inside:
+            self.on, self.failed, self.idle_since = False, False, None
+            return "ram"
+        if not wanted or self.failed or soc is None:
+            self.on, self.idle_since = False, None
+            return "ram"
+        if not self.on:
+            if soc >= SLOT_FULL_SOC:          # it could not be checked from here
+                return "ram"
+            self.on, self.idle_since = True, now
+            return "slot"
+        if soc >= SLOT_FULL_SOC or (battery_w is not None and battery_w <= -SLOT_CHARGING_W):
+            self.idle_since = None
+            return "slot"
+        self.idle_since = self.idle_since or now
+        if now - self.idle_since >= SLOT_PATIENCE:
+            self.on, self.failed, self.idle_since = False, True, None
+            return "failed"
+        return "slot"
 
 
 def slot_times(window: set[int], slots: int = 1) -> list[tuple[int, int, int, int]] | None:

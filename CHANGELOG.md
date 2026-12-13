@@ -2,6 +2,19 @@
 
 Every release lists **Behaviour changes** (anything that changes what PowerEngine does to your system) first.
 
+## 0.9.255 (beta)
+
+### Behaviour changes
+
+- Overnight fail-safe charge: when PowerEngine wants a full-power charge inside that window, it now leaves it to the inverter's own charge window instead of driving it by remote control.
+- If the battery is not charging after 3 minutes, or stops part-way, PowerEngine charges it by remote control for the rest of the night and sends a notification.
+- Everything else in the window (holding, slower charging, selling, grid events) is still done by remote control, as before.
+- With the fail-safe setting off, nothing changes.
+
+### Also
+
+- Inverter firmware 510052 (six charge slots) is recorded as tested. You don't need to change anything.
+
 ## 0.9.254 (beta)
 
 ### Behaviour changes
