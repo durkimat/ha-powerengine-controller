@@ -36,7 +36,9 @@ from .const import (
     SERVICE_UPDATE,
     STATUS_NEEDS_RESTART,
 )
+from .dashboard import NEW_FILE as NEW_DASHBOARD
 from .dashboard import async_register as register_dashboard
+from .dashboard import async_sync_new as sync_new_dashboard
 from .dashboard import async_unregister as unregister_dashboard
 from .frontend import async_refresh as refresh_card
 from .frontend import async_register as register_card
@@ -129,6 +131,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         await hass.async_add_executor_job(supervisor.refresh_installed)     # (a file read: not on the event loop)
         await refresh_card(hass)                    # an update may have replaced the card: a new address for it
         register_dashboard(hass, folder / "dashboard.yaml")          # (the dashboard that uses the card: added once)
+        new = folder / NEW_DASHBOARD
+        sync_new_dashboard(hass, new, await hass.async_add_executor_job(new.is_file))
         await watchdog.check()                      # the inverter back to Self-Use if the engine has gone quiet
         if not supervisor.started:
             supervisor.start()

@@ -13,7 +13,8 @@ stands:
   * protocol.py and host_server.py, copies of engine/pe_core/'s, so that the integration and the engine are
     written against the same files (an engine update that changes the protocol makes the engine exit with status 10);
   * frontend/ha-powerengine-card.js, the dashboard card (card/ha-powerengine-card.js) with its CARD_VERSION set to the
-    engine's version, so the card and the engine that serves it always match; the integration serves it (frontend.py);
+    engine's version, so the card and the engine that serves it always match, and the new dashboard's cards (card/new/)
+    joined on; the integration serves it, with the third-party files of card/vendor/ beside it (frontend.py);
   * `version` in manifest.json, the engine's.
 The release tools run --sync after they bump the version, and CI fails a change that leaves them out of date.
 """
@@ -32,6 +33,10 @@ ROOT = Path(__file__).resolve().parents[1]
 INTEGRATION = ROOT / "custom_components" / "powerengine"
 APP = ROOT / "engine"
 CARD = ROOT / "card" / "ha-powerengine-card.js"
+# the new dashboard's cards, joined on to the card in this order inside one function (picture.js and picture-life.js
+# are two halves of one function, so they must stay together)
+CARD_PARTS = ("menu.js", "picture.js", "picture-life.js", "now.js")
+VENDOR = ("three.min.js", "three.LICENSE")          # third-party files served beside the card (card/vendor/)
 SHARED = ("protocol.py", "host_server.py")          # copied from pe_core into the integration package
 IGNORE = shutil.ignore_patterns("__pycache__", "*.pyc", ".pytest_cache")
 
@@ -50,7 +55,8 @@ def card_text() -> str:
                       count=1, flags=re.M)
     if n != 1:
         raise SystemExit("cannot find CARD_VERSION in the card")
-    return text
+    parts = [(CARD.parent / "new" / name).read_text(encoding="utf-8") for name in CARD_PARTS]
+    return text + "\n// --- the new dashboard (card/new/) ---\n(() => {\n" + "".join(parts) + "})();\n"
 
 
 def generate(target: Path) -> None:
@@ -62,6 +68,8 @@ def generate(target: Path) -> None:
     shutil.copytree(APP, target / "engine", ignore=IGNORE)
     (target / "frontend").mkdir(exist_ok=True)
     (target / "frontend" / CARD.name).write_text(card_text(), encoding="utf-8", newline="\n")
+    for name in VENDOR:
+        shutil.copy2(CARD.parent / "vendor" / name, target / "frontend" / name)
     manifest = target / "manifest.json"
     data = json.loads(manifest.read_text())
     data["version"] = engine_version()

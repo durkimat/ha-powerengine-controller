@@ -2,6 +2,10 @@
 
 > **Status:** plan only, nothing built (13 Dec 2026). The look was settled with a made-up-data mock-up.
 
+> **Status (13 Dec 2026):** stages 1 to 3 built. Switch it on with Settings, Dashboard preview, New dashboard. The new
+> entry is made from the old dashboard's rendered YAML (`pe_core/newdash.py`), so a card added to the old one appears in
+> the new one too; its own cards are in `card/new/`. For review before stage 4.
+
 ## Approach
 
 - A **second entry in the side panel** ("PowerEngine new"). The present dashboard stays exactly as it is until the new
