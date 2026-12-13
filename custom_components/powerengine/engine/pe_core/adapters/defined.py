@@ -100,6 +100,11 @@ class DefinedInverter:
         """The control role whose button sends the window times ("timed_update_button" unless the definition says)."""
         return self._slots.get("button_role", BUTTON_ROLE)
 
+    def unused_roles(self) -> set[str]:
+        """Control roles that may be mapped but that the layout in use has no use for (the old update button once the
+        six-slot entities have replaced it), so their going unavailable is not a fault."""
+        return {self.button_role} if self._slots and self._uses_switches() else set()
+
     def app_option(self, shown):
         """One of the app's remote-control words (Off, Force charge, Force discharge) for what the inverter's mode
         select shows, or `shown` unchanged when it is not one of the definition's options (the reverse of the

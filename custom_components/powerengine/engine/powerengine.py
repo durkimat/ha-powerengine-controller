@@ -606,6 +606,12 @@ class Engine:
             self._frozen_told = False
             self.log("The inverter's readings are changing again")
 
+    def _unused_inputs(self) -> set:
+        try:
+            return self._inverter().unused_roles()
+        except Exception:                                   # a check must never stop the others
+            return set()
+
     def _winding_down(self):
         """Has the integration asked this engine to stop (Home Assistant is shutting down, or an update)? Then no
         more readings, plans or writes: they would only fail against a Home Assistant that is going away."""
@@ -638,6 +644,9 @@ class Engine:
                     checks[role.key] = (OK, use["text"])        # what the plan really uses, not just what was typed
             if uses_battery_pair(self.cfg) and "battery_power" in self.cfg.inputs:
                 checks["battery_power"] = (OK, "Not used: the charging and discharging sensors are mapped")
+            for key in self._unused_inputs():
+                if key in self.cfg.inputs and checks.get(key, (OK,))[0] != OK:
+                    checks[key] = (OK, f"Not used with this {N('inverter')} firmware")
             self._check_frozen(checks)
         missing = blocking(checks, required)
         self._missing_why = "; ".join(f"{k}: {checks[k][1]}" + (f" ({self.cfg.inputs[k]['entity']})"
