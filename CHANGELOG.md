@@ -2,6 +2,13 @@
 
 Every release lists **Behaviour changes** (anything that changes what PowerEngine does to your system) first.
 
+## 0.9.253 (beta)
+
+### Behaviour changes
+
+- **The fail-safe overnight charge uses your configured maximum charge rate** (100 A for 5200 W), not the lower rate PowerEngine has measured.
+- **No more false "read-back mismatch" on the six-slot layout.** A number the inverter reports as "100" now confirms a write of 100.0, so control is no longer stopped over it.
+
 ## 0.9.252 (beta)
 
 ### Behaviour changes

@@ -78,3 +78,10 @@ def test_the_old_layout_is_kept_while_its_button_reads_and_the_last_answer_stand
     assert new._uses_switches()
     new.ha.states["number.solis_timed_charge_discharge_on_off"] = "unavailable"     # the link is down
     assert new._uses_switches()
+
+
+def test_a_number_written_as_100_point_0_is_confirmed_by_100():
+    """13 Dec 2026: the slot's target level read back "100" for a written 100.0, so it was warned about and re-sent."""
+    inv = make(HA())
+    assert inv._read_back("100", 100.0) and inv._read_back("100.0", 100) and not inv._read_back("99", 100.0)
+    assert not inv._read_back("unavailable", 100.0)

@@ -385,11 +385,17 @@ class DefinedInverter:
     # --- confirming writes -------------------------------------------------------------------
 
     def _read_back(self, state: Any, value: Any) -> bool:
-        """Whether a read `state` confirms a write of `value` (HA sometimes reports a number as "N.0"). Plain
+        """Whether a read `state` confirms a write of `value` (HA reports a number as "N" or "N.0", whichever way it was
+        written). Plain
         Self-Use is also confirmed by the options the definition lists as meaning the same (the Solis settles on
         "No Timed Charge/Discharge" once its timed windows are closed)."""
         if str(state) in (str(value), f"{value}.0"):
             return True
+        if isinstance(value, (int, float)):
+            try:
+                return abs(float(state) - value) < 0.01
+            except (TypeError, ValueError):
+                return False
         return str(value) == self._self_use() and str(state) in self._slots.get("self_use_equivalents", ())
 
     def confirmed(self, entity_id: str, value: Any) -> bool:
