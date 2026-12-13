@@ -2,6 +2,14 @@
 
 Every release lists **Behaviour changes** (anything that changes what PowerEngine does to your system) first.
 
+## 0.9.258 (beta)
+
+### Behaviour changes
+
+- None to planning or control.
+- Settings no longer shows "Apply timed windows" as **Required to go live** on inverter firmware that has no use for it.
+  It now shows as **Not used**.
+
 ## 0.9.257 (beta)
 
 ### Behaviour changes
