@@ -85,3 +85,10 @@ def test_a_number_written_as_100_point_0_is_confirmed_by_100():
     inv = make(HA())
     assert inv._read_back("100", 100.0) and inv._read_back("100.0", 100) and not inv._read_back("99", 100.0)
     assert not inv._read_back("unavailable", 100.0)
+
+
+def test_the_old_update_button_is_not_reported_missing_once_the_new_entities_are_there():
+    assert make(HA()).unused_roles() == {"timed_update_button"}
+    old = HA()
+    old.states = {e: "0" for e in ROLES.values()}
+    assert make(old).unused_roles() == set()

@@ -2,6 +2,13 @@
 
 Every release lists **Behaviour changes** (anything that changes what PowerEngine does to your system) first.
 
+## 0.9.256 (beta)
+
+### Behaviour changes
+
+- On inverter firmware with six charge slots, PowerEngine no longer warns that the old "update timed windows" button is unavailable. That firmware does not use it.
+- Control of the battery is unchanged.
+
 ## 0.9.255 (beta)
 
 ### Behaviour changes
