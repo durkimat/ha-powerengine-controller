@@ -372,7 +372,8 @@ def daily_rows(days_summaries: list[dict]) -> list[dict]:
                     **{k: round(sc.get(k, 0.0), 4) for k in (*DAILY_FIELDS, "self_use_adj")},
                     "bin": round(energy.get("battery_in") or 0.0, 2),
                     "bout": round(energy.get("battery_out") or 0.0, 2),
-                    **({"fl": d["flows"]} if d.get("flows") else {})})          # kWh by source and use (energy.FLOWS)
+                    # fl: kWh by source and use (energy.FLOWS)
+                    **({"fl": d["flows"]} if any(d.get("flows") or []) else {})})
     return out
 
 
@@ -390,6 +391,15 @@ def history_pack(rows: list[dict], fields: tuple = HISTORY_FIELDS) -> dict:
     return {"v": 1, "from": rows[0]["date"], "to": rows[-1]["date"], "days": len(rows),
             "d": [(date.fromisoformat(r["date"]) - first).days for r in rows], "f": list(fields),
             "x": [[r.get(k, 0.0) for r in rows] for k in fields]}
+
+
+def flow_pack(rows: list[dict]) -> dict:
+    """The older days' energy flows, packed as `history_pack`: one column per flow (energy.FLOWS), only the days that
+    have them. A week row also says how many of its days that was (`fn`)."""
+    have = [{"date": r["date"], **dict(zip(FLOWS, r["fl"], strict=True)), **({"fn": r["fn"]} if "fn" in r else {})}
+            for r in rows if r.get("fl")]
+    weekly = bool(have) and "fn" in have[0]
+    return history_pack(have, (*FLOWS, "fn") if weekly else FLOWS)
 
 
 def _steps_for(chosen: list[dict]) -> list[dict]:

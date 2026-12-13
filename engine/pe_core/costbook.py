@@ -18,6 +18,7 @@ from .costs import (
     SimDefault,
     daily_rows,
     day_summary,
+    flow_pack,
     history_pack,
     process,
     steps,
@@ -485,6 +486,10 @@ HISTORY_PER_SENSOR = 150
 HISTORY_DAILY_DAYS = len(HISTORY_KEYS) * HISTORY_PER_SENSOR
 WEEK_KEYS = ("cost_history_weeks", "cost_history_weeks_2")
 WEEKS_PER_SENSOR = 150
+# The older days' energy flows (where the energy went), in sensors of their own, split as the figures above are:
+# with them in the same sensors each would pass 16 KB.
+FLOW_KEYS = ("cost_flows", "cost_flows_2", "cost_flows_3")
+FLOW_WEEK_KEYS = ("cost_flows_weeks", "cost_flows_weeks_2")
 
 
 def _step_value(period: dict, label: str) -> float:
@@ -545,33 +550,40 @@ def week_rows(rows: list[dict]) -> list[dict]:
         w["n"] += 1
         for k in HISTORY_FIELDS:
             w[k] = round(w[k] + (r.get(k) or 0.0), 4 if k not in ("bin", "bout") else 2)
+        if r.get("fl"):
+            w["fl"] = [round(a + b, 1) for a, b in zip(w.get("fl") or [0.0] * len(r["fl"]), r["fl"], strict=True)]
+            w["fn"] = w.get("fn", 0) + 1
     for w in out:
         for k in HISTORY_FIELDS:
             w[k] = round(w[k], 2)
     return out
 
 
-def _chunks(rows: list[dict], keys: tuple, per: int, fields: tuple) -> dict:
+def _chunks(rows: list[dict], keys: tuple, per: int, pack) -> dict:
     """`rows` (oldest first) split newest first across `keys`: key -> (how many it holds, the packed rows)."""
     out = {}
     for n, key in enumerate(keys):
         end = len(rows) - n * per
         chunk = rows[max(0, end - per):max(0, end)]
-        out[key] = (len(chunk), history_pack(chunk, fields))
+        packed = pack(chunk)
+        out[key] = (packed.get("days", 0), packed)
     return out
 
 
 def history_entities(rows: list[dict], today: date) -> dict:
     """The older days (before the waterfall's window), key -> (state, attributes): day by day back HISTORY_DAILY_DAYS
     in cost_history, _2 and _3, and week by week before that in cost_history_weeks and _2; newest first in each. The
-    state is the number of rows. They change only when a day completes, so the recorder keeps one copy a day."""
+    state is the number of rows. They change only when a day completes, so the recorder keeps one copy a day. The same
+    days' energy flows are beside them in cost_flows, _2, _3 and cost_flows_weeks, _2."""
     start = today - timedelta(days=WATERFALL_WINDOW_DAYS + HISTORY_DAILY_DAYS)
     start += timedelta(days=(7 - start.weekday()) % 7)                    # from a Monday, so no week is split
     since = start.isoformat()
     daily = [r for r in rows if r["date"] >= since]
     weeks = week_rows([r for r in rows if r["date"] < since])
-    return {**_chunks(daily, HISTORY_KEYS, HISTORY_PER_SENSOR, HISTORY_FIELDS),
-            **_chunks(weeks, WEEK_KEYS, WEEKS_PER_SENSOR, (*HISTORY_FIELDS, "n"))}
+    return {**_chunks(daily, HISTORY_KEYS, HISTORY_PER_SENSOR, history_pack),
+            **_chunks(weeks, WEEK_KEYS, WEEKS_PER_SENSOR, lambda c: history_pack(c, (*HISTORY_FIELDS, "n"))),
+            **_chunks(daily, FLOW_KEYS, HISTORY_PER_SENSOR, flow_pack),
+            **_chunks(weeks, FLOW_WEEK_KEYS, WEEKS_PER_SENSOR, flow_pack)}
 
 
 def battery_parameters(halves: list[dict], eff: float, configured_kwh: float, enough_days: bool) -> dict:

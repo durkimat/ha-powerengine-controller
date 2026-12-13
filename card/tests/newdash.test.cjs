@@ -104,3 +104,17 @@ test("costs: the totals are the present Costs page's own sums", () => {
   assert.deepEqual([t.none, t.paid, t.saved], [12, 3, 9]);
   assert.deepEqual(t.parts, [{ label: "Solar", value: 4 }, { label: "My tariff", value: 2 }, { label: "PowerEngine", value: 3 }]);
 });
+
+test("costs: older days and weeks get their energy flows back", () => {
+  const { costsHistoryRows } = require("../ha-powerengine-card.js");
+  const f = ["s_h", "s_c", "s_b", "s_e", "b_h", "b_c", "b_e", "g_h", "g_c", "g_b"];
+  const packed = (from, extra = {}) => ({ attributes: { from, d: [0], f: [...f, ...Object.keys(extra)], x: [...f.map((_, i) => [i + 1]), ...Object.values(extra).map((v) => [v])] } });
+  const daily = [{ date: "2025-06-02", n: 7 }, { date: "2026-10-01" }, { date: "2026-10-02" }, { date: "2026-12-12", fl: [9, 0, 0, 0, 0, 0, 0, 0, 0, 0] }];
+  const rows = money.peWithFlows(daily, { "sensor.pe_cost_flows": packed("2026-10-01"), "sensor.pe_cost_flows_weeks": packed("2025-06-02", { fn: 6 }) }, costsHistoryRows);
+  assert.deepEqual(rows[1].fl, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  assert.equal(rows[2].fl, undefined);
+  assert.equal(rows[3].fl[0], 9);
+  assert.equal(money.peDayCount(rows), 10);
+  assert.equal(money.peFlows(rows).days, 8);
+  assert.deepEqual(money.peChosen(rows, { from: "2025-06-05" }).rows.map((r) => r.date), ["2025-06-02"]);
+});
