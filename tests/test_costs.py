@@ -272,7 +272,7 @@ def test_cost_waterfall_entity_only_with_scenario_params(tmp_path):
     assert periods["today"]["days"] == 0                     # the newest day is finished: nothing "so far"
     assert attrs["names"] == {"tariff": "EDF tariff", "event": "Axle"}
     assert attrs["daily"][-1]["done"] is True
-    assert set(attrs["daily"][-1]) == {"date", "done", "none", "solar", "tariff", "actual_adj", "carry",
+    assert set(attrs["daily"][-1]) == {"date", "done", "fl", "none", "solar", "tariff", "actual_adj", "carry",
                                        "events_metered", "axle_income", "self_use_adj", "bin", "bout"}
     for p in periods.values():
         assert p["steps"][0]["label"] == "No solar or battery"
@@ -858,12 +858,26 @@ def test_the_older_days_are_split_newest_first_and_each_sensor_fits_the_attribut
     import json
     from datetime import date, timedelta
 
-    from pe_core.costbook import HISTORY_DAILY_DAYS, HISTORY_KEYS, HISTORY_PER_SENSOR, WEEK_KEYS, history_entities
+    from pe_core.costbook import (
+        FLOW_KEYS,
+        FLOW_WEEK_KEYS,
+        HISTORY_DAILY_DAYS,
+        HISTORY_KEYS,
+        HISTORY_PER_SENSOR,
+        WEEK_KEYS,
+        history_entities,
+    )
     today = date(2031, 12, 3)
     newest = today - timedelta(days=32)
     rows = [_daily_row(newest - timedelta(days=i), (i % 40) * 0.37) for i in range(1795, -1, -1)]   # five years
+    rows = [{**r, "fl": [88.8] * 10} for r in rows]                                  # energy flows, on the large side
     out = history_entities(rows, today)
-    assert list(out) == [*HISTORY_KEYS, *WEEK_KEYS]
+    assert list(out) == [*HISTORY_KEYS, *WEEK_KEYS, *FLOW_KEYS, *FLOW_WEEK_KEYS]
+    for flows, figures in zip((*FLOW_KEYS, *FLOW_WEEK_KEYS), (*HISTORY_KEYS, *WEEK_KEYS), strict=True):
+        assert out[flows][1]["d"] == out[figures][1]["d"]                            # the same days
+        assert len(json.dumps(out[flows][1], separators=(",", ":"))) < 14_500, flows
+    held = sum(sum(out[k][1]["x"][0]) for k in (*FLOW_KEYS, *FLOW_WEEK_KEYS))
+    assert abs(held - 88.8 * len(rows)) < 1.0                                          # weeks add their days' flows up
     days = sum(out[k][0] for k in HISTORY_KEYS)
     assert HISTORY_DAILY_DAYS - 7 < days <= HISTORY_DAILY_DAYS and out["cost_history"][0] == HISTORY_PER_SENSOR
     assert out["cost_history"][1]["to"] == rows[-1]["date"]                       # the newest days come first

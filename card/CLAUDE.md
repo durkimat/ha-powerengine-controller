@@ -43,5 +43,6 @@ release routine and guardrails.
   `_whenLaidOut` waits for the width; the scroll handler ignores a replaced box. A faithful check runs the real dashboard in a local Home Assistant (pip `homeassistant`, a
   `lovelace` YAML dashboard, the card as a resource, states pushed with `POST /api/states/<id>`) in a phone-sized Playwright context with raw `Input.dispatchTouchEvent` swipes.
 - **The new dashboard** (`docs/plans/new-dashboard.md`) has its own cards in `card/new/`: `menu.js` (slide-in pages), `picture.js` and
-  `picture-life.js` (two halves of one function: the 3D house) and `now.js`. `tools/build_integration.py` joins them on to the shipped card
+  `picture-life.js` (two halves of one function: the 3D house), `now.js`, `today.js` (today as a timeline or a clock, from
+  `sensor.pe_state_today`) and `money.js` (the Costs page; it uses the main card's `costsDaily` and `waterfallSteps`). `tools/build_integration.py` joins them on to the shipped card
   inside one function; three.js (`card/vendor/`) is served beside it and fetched only when the picture is shown.

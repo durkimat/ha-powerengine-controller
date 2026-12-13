@@ -121,7 +121,7 @@ const pePictureEnv = {
 
 const PE_NOW_CSS = `
   :host { display: block; }
-  ha-card { overflow: hidden; border-radius: 16px; }
+  ha-card { overflow: hidden; }
   .head { padding: 12px 16px 10px; }
   .state { display: flex; align-items: center; gap: 8px; font-size: 18px; font-weight: 600; }
   .state i { width: 10px; height: 10px; border-radius: 50%; background: var(--secondary-text-color); }

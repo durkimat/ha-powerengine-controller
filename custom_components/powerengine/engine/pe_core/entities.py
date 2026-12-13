@@ -179,6 +179,16 @@ COST_ENTITIES: tuple[EntityDef, ...] = (
     EntityDef("sensor", "cost_history_weeks", "Cost history (older weeks)", {"icon": "mdi:chart-timeline-variant"}),
     EntityDef("sensor", "cost_history_weeks_2", "Cost history (older weeks, 2)",
               {"icon": "mdi:chart-timeline-variant"}),
+    EntityDef("sensor", "cost_flows", "Energy flow history (newest older days)",
+              {"icon": "mdi:transit-connection-variant"}),
+    EntityDef("sensor", "cost_flows_2", "Energy flow history (older days, 2)",
+              {"icon": "mdi:transit-connection-variant"}),
+    EntityDef("sensor", "cost_flows_3", "Energy flow history (older days, 3)",
+              {"icon": "mdi:transit-connection-variant"}),
+    EntityDef("sensor", "cost_flows_weeks", "Energy flow history (older weeks)",
+              {"icon": "mdi:transit-connection-variant"}),
+    EntityDef("sensor", "cost_flows_weeks_2", "Energy flow history (older weeks, 2)",
+              {"icon": "mdi:transit-connection-variant"}),
     EntityDef("sensor", "cost_simulator", "Tariff simulator", {"icon": "mdi:scale-balance"}),
     EntityDef("sensor", "cost_simulator_year", "Tariff simulator (year, heat pump)", {"icon": "mdi:scale-balance"}),
     EntityDef("sensor", "cost_engines", "Engines compared, same day", {"icon": "mdi:compare-horizontal"}),
@@ -201,6 +211,7 @@ CONTROL_SWITCHES: tuple[EntityDef, ...] = (
 
 # Plan history tab: the day is picked with the card's date picker (event pe_history_day), so only the sensor is left.
 HISTORY_ENTITIES: tuple[EntityDef, ...] = (
+    EntityDef("sensor", "state_today", "Today, half-hour by half-hour", {"icon": "mdi:chart-timeline"}),
     EntityDef("sensor", "plan_history", "Plan history", {"icon": "mdi:history"}),
     EntityDef("sensor", "v2_history", "Engine v2 history", {"icon": "mdi:history"}),
     # The last 18 hours as run, whatever day the picker shows: the plan chart's scrollback.

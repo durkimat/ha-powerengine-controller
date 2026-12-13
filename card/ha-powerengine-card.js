@@ -1252,6 +1252,9 @@ class PowerEngineConfigCard extends (typeof HTMLElement !== "undefined" ? HTMLEl
       .group.dim { opacity: .6; }
       .groupchip:empty { display: none; }
       .grouphead { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin: 14px 0 2px; }
+      .off-page { display: none !important; }
+      .one-part details.group > summary.grouphead { display: none; }
+      .one-part { padding-top: 14px; }
       details.group > summary.grouphead { cursor: pointer; list-style: none; justify-content: flex-start; }
       details.group > summary.grouphead::-webkit-details-marker { display: none; }
       details.group > summary.grouphead::before { content: "▸"; color: var(--secondary-text-color); transition: transform .15s; display: inline-block; }
@@ -1304,6 +1307,20 @@ class PowerEngineConfigCard extends (typeof HTMLElement !== "undefined" ? HTMLEl
     const input = el("input", { type: "text", value: value || "", list: listId, placeholder: label || "entity id", onchange: (ev) => onChange(ev.target.value.trim()) });
     return [input, el("datalist", { id: listId }, ids.map((id) => el("option", { value: id })))];
   }
+
+  /** The new dashboard shows one part of this card on each settings page (config `show`: equipment, tariff, tools or
+   *  engine): the other groups are hidden, not left out, so the saved config is whole. */
+  _showOnly(content) {
+    const show = this._config && this._config.show;
+    if (!show || !Object.keys(this._groups).length) return;
+    const wanted = show === "engine" ? ["v1", "v2"] : [show];
+    Object.entries(this._groups).forEach(([key, g]) => { g.wrap.classList.toggle("off-page", !wanted.includes(key)); if (wanted.includes(key)) g.wrap.open = true; });
+    if (this._engineBox) this._engineBox.classList.toggle("off-page", show !== "engine");
+    content.classList.add("one-part");
+  }
+
+  /** Changes made here that have not been saved. */
+  get peUnsaved() { return this._clean !== undefined && JSON.stringify(this._draft) !== this._clean; }
 
   _build() {
     const root = this.shadowRoot;
@@ -1569,7 +1586,7 @@ class PowerEngineConfigCard extends (typeof HTMLElement !== "undefined" ? HTMLEl
           "setting", "alexa announcements summary finish end of grid event"));
       }
     };
-    if (!grouping.grouped) { grouping.house.forEach(renderTopic); renderNotifications(); }
+    if (!grouping.grouped && !this._config.show) { grouping.house.forEach(renderTopic); renderNotifications(); }
     else {
       // Your equipment, Tariff and events, Tools and messages (both engines use them), then the settings of the engine in
       // use: Engine v1 or Engine v2 (the other one is hidden)
@@ -1591,10 +1608,12 @@ class PowerEngineConfigCard extends (typeof HTMLElement !== "undefined" ? HTMLEl
         grouping.house.filter((t) => (TOPIC_GROUP[t.key] || "equipment") === key).forEach(renderTopic);
         if (key === "tools") renderNotifications();
       });
-      startGroup("v1", "Engine v1 settings");
-      grouping.v1.forEach((sec) => renderTopic(Object.assign({ roles: [], learning: [], system: [] }, sec)));
-      startGroup("v2", "Engine v2 settings");
-      this._renderV2Sections(section, track, sub);
+      if (grouping.grouped) {
+        startGroup("v1", "Engine v1 settings");
+        grouping.v1.forEach((sec) => renderTopic(Object.assign({ roles: [], learning: [], system: [] }, sec)));
+        startGroup("v2", "Engine v2 settings");
+        this._renderV2Sections(section, track, sub);
+      }
       host = content;
     }
 
@@ -1604,8 +1623,11 @@ class PowerEngineConfigCard extends (typeof HTMLElement !== "undefined" ? HTMLEl
     this._saveBtn = el("button", { class: "primary", onclick: () => this._save() }, "Save");
     this._resetBtn = el("button", { onclick: () => { this._built = false; this._maybeBuild(); } }, "Discard changes");
     content.append(el("div", { class: "actions" }, el("span", { class: "muted" }, `Card v${CARD_VERSION}`), this._resetBtn, this._saveBtn));
+    this._showOnly(content);
+    this._clean = JSON.stringify(this._draft);
 
-    root.append(this._style(), el("ha-card", { header: "PowerEngine configuration" }, content));
+    // (on a settings page of the new dashboard the page already has its own title)
+    root.append(this._style(), el("ha-card", this._config && this._config.show ? {} : { header: "PowerEngine configuration" }, content));
     if (this._readOnly) {
       content.querySelectorAll("input:not(.search), select, button:not(.link):not(.chip):not(.summary)").forEach((n) => { n.disabled = true; });
       this._pickers.forEach((pk) => { pk.disabled = true; });
@@ -1834,7 +1856,7 @@ class PowerEngineConfigCard extends (typeof HTMLElement !== "undefined" ? HTMLEl
   }
 
   _jumpToProblem() {
-    const first = (this._items || []).find((it) => it.node.classList.contains("req-bad"));
+    const first = (this._items || []).find((it) => it.node.classList.contains("req-bad") && !it.node.closest(".off-page"));
     if (!first) return;
     const s = this._sections[first.section];
     if (s) this._openWithGroup(s.details);
@@ -2132,8 +2154,11 @@ class PowerEngineConfigCard extends (typeof HTMLElement !== "undefined" ? HTMLEl
       if (s.offNote) s.offNote.style.display = off ? "" : "none";
     });
     if (this._summary) {
-      this._summary.textContent = reqBad ? `⚠ ${reqBad} required input${reqBad === 1 ? " needs" : "s need"} attention: show` : "✓ All required inputs are set";
-      this._summary.className = reqBad ? "summary bad" : "summary good";
+      // a settings page of the new dashboard speaks only for what it shows
+      const part = !!(this._config && this._config.show);
+      const bad = part ? (this._items || []).filter((it) => it.node.classList.contains("req-bad") && !it.node.closest(".off-page")).length : reqBad;
+      this._summary.textContent = bad ? `⚠ ${bad} required input${bad === 1 ? " needs" : "s need"} attention: show` : `✓ All required inputs${part ? " here" : ""} are set`;
+      this._summary.className = bad ? "summary bad" : "summary good";
     }
     if (this._filter === "attention" || this._query) this._applyFilter();
     const base = this._baseDraft(saved);
@@ -4574,6 +4599,13 @@ class PowerEngineSectionCard extends (typeof HTMLElement !== "undefined" ? HTMLE
         .body { padding: 4px 0 12px; }
       </style>
       <div class="sec"><details><summary><span class="t"></span><span class="hint"></span></summary><div class="body"></div></details></div>`;
+    if (this._config.boxed) {          // the new dashboard: the folded row is a card of its own, as its neighbours are
+      const sec = this.shadowRoot.querySelector(".sec"), box = document.createElement("ha-card");
+      sec.style.borderBottom = "none";
+      sec.style.padding = "0 12px";
+      sec.replaceWith(box);
+      box.append(sec);
+    }
     this._details = this.shadowRoot.querySelector("details");
     this._body = this.shadowRoot.querySelector(".body");
     this.shadowRoot.querySelector(".t").textContent = this._config.title;

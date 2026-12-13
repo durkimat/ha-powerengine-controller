@@ -1,10 +1,8 @@
 # A new dashboard, built beside the old one
 
-> **Status:** plan only, nothing built (13 Dec 2026). The look was settled with a made-up-data mock-up.
-
-> **Status (13 Dec 2026):** stages 1 to 3 built. Switch it on with Settings, Dashboard preview, New dashboard. The new
-> entry is made from the old dashboard's rendered YAML (`pe_core/newdash.py`), so a card added to the old one appears in
-> the new one too; its own cards are in `card/new/`. For review before stage 4.
+> **Status (13 Dec 2026):** stages 1 to 7 built, waiting for review before the swap (stage 8). Switch it on with
+> Settings, Dashboard preview, New dashboard. The new entry is made from the old dashboard's rendered YAML
+> (`pe_core/newdash.py`), so a card added to the old one appears in the new one too; its own cards are in `card/new/`.
 
 ## Approach
 
@@ -14,7 +12,8 @@
 - **Everything is placed first, then redrawn.** Stage 1 puts every existing card into the new four-page layout
   unchanged, so nothing can be lost on the way. Later stages replace them one at a time.
 - Four pages: **Now, Costs, Settings, Diagnostics**. Detail opens as a sub-page sliding in from the right, with a back
-  arrow; the phone's back gesture does the same.
+  arrow; the phone's back gesture does the same. A sub-page is only for several things: a single card is shown in
+  place, folded if it is long. Sub-pages let the theme show through.
 - Phone first. Computer and tablet must work, but the family dashboard is a separate, later piece of work.
 
 ## Where everything goes
@@ -61,8 +60,8 @@ The Engine v1 page is already left out while engine v2 is in use; the new Diagno
 - One colour per thing everywhere (solar, home, grid bought, grid sold, battery, car), defined once, with a light and a
   dark value.
 - The picture keeps its own sky, which follows the real sun rather than the theme.
-- The old dashboard uses the same cards, so the new style is switched on per card (a `skin` option). The old one does
-  not change.
+- The cards take their corners, borders and translucency from the theme; the new dashboard sets none of its own. The old
+  one does not change.
 - One chart answers one question. No explanatory paragraphs: explanations sit behind "how?".
 
 ## The picture

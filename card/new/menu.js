@@ -2,10 +2,8 @@
  * dashboard cards. The back arrow and the phone's back gesture close it. Used by the new dashboard (pe_core/newdash.py).
  *   rows: [{name, icon, cards: [card configs]}]   title: optional heading above the list */
 
-const SKIN = "--ha-card-border-radius: 16px; --ha-card-border-width: 0px; --ha-card-box-shadow: 0 1px 4px rgba(0,0,0,.12);";
-
 const MENU_CSS = `
-  :host { display: block; ${SKIN} }
+  :host { display: block; }
   h3 { margin: 6px 4px 8px; font-size: 13px; font-weight: 600; color: var(--secondary-text-color); }
   ha-card { overflow: hidden; }
   button.row { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 56px; padding: 8px 16px; border: 0;
@@ -14,15 +12,16 @@ const MENU_CSS = `
   button.row:first-child { border-top: 0; }
   button.row span { flex: 1; }
   button.row ha-icon { color: var(--secondary-text-color); }
-  .page { position: fixed; inset: 0; z-index: 6; display: flex; flex-direction: column; background: var(--primary-background-color);
-    color: var(--primary-text-color); }
+  /* a sheet over the page that lets the theme show: its background image where it has one, else the page behind, frosted */
+  .page { position: fixed; inset: 0; z-index: 6; display: flex; flex-direction: column; color: var(--primary-text-color);
+    background: var(--lovelace-background, color-mix(in srgb, var(--primary-background-color) 78%, transparent));
+    -webkit-backdrop-filter: blur(22px) saturate(1.2); backdrop-filter: blur(22px) saturate(1.2); }
   .page.in { animation: pe-in .22s ease-out; }
   .page.out { animation: pe-in .18s ease-in reverse forwards; }
   @keyframes pe-in { from { transform: translateX(100%); } to { transform: none; } }
   @media (prefers-reduced-motion: reduce) { .page.in, .page.out { animation: none; } }
   .bar { display: flex; align-items: center; gap: 8px; padding: calc(env(safe-area-inset-top, 0px) + 6px) 8px 6px;
-    background: var(--app-header-background-color, var(--card-background-color)); color: var(--app-header-text-color, var(--primary-text-color));
-    border-bottom: 1px solid var(--divider-color); }
+    background: color-mix(in srgb, var(--primary-background-color) 35%, transparent); border-bottom: 1px solid var(--divider-color); }
   .bar button { width: 44px; height: 44px; border: 0; background: none; color: inherit; cursor: pointer; }
   .bar b { font-size: 18px; font-weight: 500; }
   .body { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 12px 12px calc(env(safe-area-inset-bottom, 0px) + 24px); }
@@ -86,6 +85,7 @@ class PowerEngineMenuCard extends (typeof HTMLElement !== "undefined" ? HTMLElem
 
   async open(row) {
     if (this._page) return;
+    const id = `pe${(PowerEngineMenuCard.opened = (PowerEngineMenuCard.opened || 0) + 1)}`;
     const page = document.createElement("div");
     page.className = "page in";
     page.addEventListener("animationend", () => page.classList.remove("in"), { once: true });   // no transform left behind
@@ -107,8 +107,12 @@ class PowerEngineMenuCard extends (typeof HTMLElement !== "undefined" ? HTMLElem
     page.append(bar, body);
     this.shadowRoot.appendChild(page);
     this._page = page;
-    history.pushState({ ...(history.state || {}), peSub: true }, "");
-    this._pop = () => this.close();
+    history.pushState({ ...(history.state || {}), peSub: id }, "");
+    this._pop = () => {
+      if (history.state && history.state.peSub === id) return;     // something opened over this page (a dialog) has closed
+      if (this._unsaved() && !window.confirm("Leave without saving your changes?")) { history.pushState({ ...(history.state || {}), peSub: id }, ""); return; }
+      this.close();
+    };
     window.addEventListener("popstate", this._pop);
     back.addEventListener("click", () => history.back());
     for (const config of row.cards) {
@@ -117,6 +121,11 @@ class PowerEngineMenuCard extends (typeof HTMLElement !== "undefined" ? HTMLElem
       this._children.push(el);
       col.appendChild(el);
     }
+  }
+
+  /** Has a card on the open page got changes that leaving would lose? */
+  _unsaved() {
+    return (this._children || []).some((c) => [c, c._element, c.firstElementChild].some((x) => x && x.peUnsaved));
   }
 
   close() {

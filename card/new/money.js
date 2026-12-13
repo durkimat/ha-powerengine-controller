@@ -1,0 +1,249 @@
+/* custom:powerengine-money-card: the new dashboard's Costs page. Choose days, months or a year and see what was paid and
+ * saved, where the saving came from, and where the energy went. Ranges may cross months. It adds days up exactly as the
+ * present Costs page does (costsDaily, waterfallSteps in the main card). */
+
+const PE_FLOW_KEYS = ["s_h", "s_c", "s_b", "s_e", "b_h", "b_c", "b_e", "g_h", "g_c", "g_b"];   // pe_core/energy.FLOWS
+const PE_SINKS = { h: "Home", c: "Car", b: "Battery", e: "Sold" }, PE_SOURCES = { s: "Solar", b: "Battery", g: "Grid" };
+
+const peShift = (month, by) => { const [y, m] = month.split("-").map(Number); return new Date(Date.UTC(y, m - 1 + by, 1)).toISOString().slice(0, 7); };
+const peDayName = (date, opts) => new Date(`${date}T12:00:00Z`).toLocaleDateString("en-GB", Object.assign({ timeZone: "UTC" }, opts || { weekday: "short", day: "numeric", month: "short" }));
+
+const PE_FLOW_SENSORS = ["sensor.pe_cost_flows", "sensor.pe_cost_flows_2", "sensor.pe_cost_flows_3",
+  "sensor.pe_cost_flows_weeks", "sensor.pe_cost_flows_weeks_2"];
+// the figures older than about a month are in their own sensors (COSTS_HISTORY_SENSORS in the main card)
+const PE_MONEY_SENSORS = ["sensor.pe_cost_waterfall", "sensor.pe_cost_history", "sensor.pe_cost_history_2", "sensor.pe_cost_history_3",
+  "sensor.pe_cost_history_weeks", "sensor.pe_cost_history_weeks_2", ...PE_FLOW_SENSORS];
+
+/** The older days' flows put back on their rows (the last month's rows bring their own). Pure (`unpack` is the main
+ *  card's costsHistoryRows). */
+function peWithFlows(daily, states, unpack) {
+  const by = new Map();
+  for (const id of PE_FLOW_SENSORS) {
+    for (const r of unpack(states[id] && states[id].attributes)) by.set(`${r.date}${r.fn ? "w" : ""}`, r);
+  }
+  return daily.map((d) => {
+    const r = !d.fl && by.get(`${d.date}${d.n ? "w" : ""}`);
+    return r ? Object.assign({}, d, { fl: PE_FLOW_KEYS.map((k) => r[k] || 0) }, r.fn ? { fn: r.fn } : {}) : d;
+  });
+}
+
+/** The last day a row covers: a row from long ago is a week (`n` days), dated its Monday. */
+const peLastDay = (d) => (d.n ? new Date(Date.parse(`${d.date}T12:00:00Z`) + 6 * 864e5).toISOString().slice(0, 10) : d.date);
+const peDayCount = (rows) => rows.reduce((a, d) => a + (d.n || 1), 0);
+
+/** {rows, label} for a selection {key, month, from, to}. Complete days only, except today. Pure. */
+function peChosen(daily, sel) {
+  const done = daily.filter((d) => d.done), last = daily.length ? daily[daily.length - 1].date : "";
+  const s = sel || {};
+  if (s.from) {
+    const to = s.to || s.from, a = s.from < to ? s.from : to, b = s.from < to ? to : s.from;
+    return { rows: daily.filter((d) => peLastDay(d) >= a && d.date <= b), label: a === b ? peDayName(a) : `${peDayName(a, { day: "numeric", month: "short" })} to ${peDayName(b, { day: "numeric", month: "short" })}` };
+  }
+  if (s.key === "today") return { rows: daily.filter((d) => !d.done && d.date === last), label: "Today so far" };
+  if (s.key === "yesterday") return { rows: done.slice(-1), label: "Yesterday" };
+  if (s.key === "days30") return { rows: done.slice(-30), label: "Last 30 days" };
+  if (s.key === "month") {
+    const month = s.month || last.slice(0, 7);
+    return { rows: done.filter((d) => d.date.startsWith(month)), label: peDayName(`${month}-01`, { month: "long", year: "numeric" }) };
+  }
+  if (s.key === "year") {
+    const year = s.year || last.slice(0, 4);
+    return { rows: done.filter((d) => d.date.startsWith(year)), label: `${year}` };
+  }
+  return { rows: done.slice(-7), label: "Last 7 days" };
+}
+
+/** Paid and saved for some days, and each step's saving, in pounds. Pure (uses the main card's waterfallSteps). */
+function peTotals(rows, names, stepsOf) {
+  const steps = stepsOf(rows, names).steps;
+  const paid = steps[steps.length - 1].value, none = steps[0].value;
+  return { paid, none, saved: none - paid, parts: steps.slice(1, -1).map((s) => ({ label: s.label, value: -s.value })) };
+}
+
+/** kWh by source and use over the days that have them. Pure. */
+function peFlows(rows) {
+  const withFlows = rows.filter((d) => Array.isArray(d.fl));
+  const sums = PE_FLOW_KEYS.map((_, i) => withFlows.reduce((a, d) => a + (d.fl[i] || 0), 0));
+  const links = PE_FLOW_KEYS.map((k, i) => ({ from: PE_SOURCES[k[0]], to: PE_SINKS[k[2]], kwh: sums[i] })).filter((l) => l.kwh > 0.05);
+  return { days: withFlows.reduce((a, d) => a + (d.n ? d.fn || 0 : 1), 0), links };
+}
+
+const peGbp = (v) => `${v < -0.005 ? "−" : ""}£${Math.abs(v) >= 100 ? Math.round(Math.abs(v)) : Math.abs(v).toFixed(2)}`;
+const PE_NODE_COLOURS = { Solar: "solar", Grid: "bought", Battery: "battery", Home: "home", Car: "car", Sold: "sold" };
+
+/** Sources on the left, uses on the right, ribbon width = kWh. */
+function peSankey(links, colours) {
+  const H = 250, total = (name, side) => links.filter((l) => l[side] === name).reduce((a, l) => a + l.kwh, 0);
+  const left = ["Solar", "Grid", "Battery"].filter((n) => total(n, "from") > 0), right = ["Home", "Car", "Battery", "Sold"].filter((n) => total(n, "to") > 0);
+  const scale = Math.min((H - 40 - (left.length - 1) * 12) / left.reduce((a, n) => a + total(n, "from"), 0),
+    (H - 40 - (right.length - 1) * 12) / right.reduce((a, n) => a + total(n, "to"), 0));
+  const place = (names, side) => {
+    const tall = names.reduce((a, n) => a + total(n, side) * scale, 0), gap = names.length > 1 ? Math.min(48, (H - 20 - tall) / (names.length - 1)) : 0;
+    let y = 10;
+    const out = {};
+    for (const n of names) { out[n] = { y, h: total(n, side) * scale, v: total(n, side), at: y }; y += out[n].h + gap; }
+    return out;
+  };
+  const L = place(left, "from"), R = place(right, "to");
+  let out = "";
+  for (const l of links) {
+    const a = L[l.from], b = R[l.to], h = l.kwh * scale, y1 = a.at, y2 = b.at;
+    a.at += h;
+    b.at += h;
+    out += `<path d="M82 ${y1}C180 ${y1} 180 ${y2} 278 ${y2}V${y2 + h}C180 ${y2 + h} 180 ${y1 + h} 82 ${y1 + h}Z" fill="${colours[PE_NODE_COLOURS[l.from]]}" opacity=".4"><title>${l.from} to ${l.to}: ${l.kwh.toFixed(1)} kWh</title></path>`;
+  }
+  const node = (o, x, tx, anchor) => {
+    let lastY = -99;
+    return Object.entries(o).map(([n, v]) => {
+      const ty = Math.max(lastY + 28, v.y + v.h / 2 - 2);
+      lastY = ty;
+      return `<rect x="${x}" y="${v.y}" width="8" height="${Math.max(2, v.h)}" rx="2" fill="${colours[PE_NODE_COLOURS[n]]}"/>
+        <text x="${tx}" y="${ty}" text-anchor="${anchor}" class="val">${n}</text><text x="${tx}" y="${ty + 13}" text-anchor="${anchor}" class="lab">${v.v.toFixed(v.v >= 100 ? 0 : 1)} kWh</text>`;
+    }).join("");
+  };
+  return `<svg viewBox="0 0 360 ${H + 10}">${out}${node(L, 74, 68, "end")}${node(R, 278, 292, "start")}</svg>`;
+}
+
+const PE_MONEY_CSS = `
+  :host { display: block; }
+  .col { display: flex; flex-direction: column; gap: 10px; }
+  ha-card { padding: 12px; display: block; }
+  .chips { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .chips button { border: 1px solid var(--divider-color); border-radius: 999px; background: var(--ha-card-background, var(--card-background-color)); color: var(--primary-text-color); font: inherit; font-size: 13px; padding: 8px 12px; cursor: pointer; }
+  .chips button[aria-pressed="true"] { background: var(--primary-color); border-color: var(--primary-color); color: var(--text-primary-color, #fff); }
+  h4 { margin: 0 0 8px; font-size: 14px; font-weight: 600; display: flex; justify-content: space-between; gap: 8px; }
+  .big { font-size: 34px; font-weight: 700; line-height: 1.1; }
+  .sub, .cap { font-size: 13px; color: var(--secondary-text-color); }
+  .cap { font-size: 11.5px; margin-top: 6px; }
+  .month { display: flex; align-items: center; justify-content: space-between; }
+  .month button { border: 0; background: none; color: inherit; font-size: 22px; width: 44px; height: 36px; cursor: pointer; }
+  .month button:disabled { opacity: .25; }
+  .cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; text-align: center; }
+  .cal span { font-size: 11px; color: var(--secondary-text-color); }
+  .cal button { border: 2px solid transparent; border-radius: 8px; background: none; color: var(--primary-text-color); font: inherit; font-size: 12px; padding: 4px 0; min-height: 40px; cursor: pointer; }
+  .cal button small { display: block; font-size: 9.5px; opacity: .8; }
+  .cal button:disabled { opacity: .3; cursor: default; }
+  .cal button.sel { border-color: var(--primary-color); }
+  svg { width: 100%; height: auto; display: block; max-width: 560px; margin: 0 auto; }
+  .lab { font-size: 10px; fill: var(--secondary-text-color); }
+  .val { font-size: 12px; font-weight: 600; fill: var(--primary-text-color); }
+  .axis { stroke: var(--divider-color); }
+  .bar { display: grid; grid-template-columns: minmax(90px, 1.2fr) 2fr auto; gap: 8px; align-items: center; font-size: 13px; margin: 6px 0; }
+  .bar i { display: block; height: 10px; border-radius: 4px; min-width: 2px; }
+  .link { border: 0; background: none; color: var(--primary-color); font: inherit; font-size: 12.5px; cursor: pointer; padding: 4px 0; }
+`;
+
+class PowerEngineMoneyCard extends (typeof HTMLElement !== "undefined" ? HTMLElement : class {}) {
+  setConfig(config) {
+    this._config = config || {};
+    if (!this.shadowRoot) this.attachShadow({ mode: "open" });
+    this.shadowRoot.innerHTML = `<style>${PE_MONEY_CSS}</style><div class="col"></div>`;
+    this._sel = { key: "week" };
+    this._how = false;
+    this.shadowRoot.addEventListener("click", (ev) => {
+      const t = ev.composedPath().find((e) => e.dataset && e.dataset.do);
+      if (t) this._do(t.dataset.do, t.dataset.arg);
+    });
+  }
+
+  getCardSize() { return 14; }
+
+  set hass(hass) {
+    const changed = !this._hass || PE_MONEY_SENSORS.some((id) => this._hass.states[id] !== hass.states[id]);
+    this._hass = hass;
+    if (changed) this._draw();
+  }
+
+  _do(what, arg) {
+    const sel = this._sel;
+    if (what === "period") this._sel = { key: arg };
+    else if (what === "month") this._sel = Object.assign({}, sel, { key: "month", month: arg });
+    else if (what === "day") {
+      // first tap picks a day, a second (in this month or another) takes the days between
+      this._sel = sel.from && !sel.to ? Object.assign({}, sel, { to: arg }) : Object.assign({}, sel, { from: arg, to: null });
+    } else if (what === "clear") this._sel = { key: "month", month: sel.month };
+    else if (what === "gomonth") this._sel = { key: "month", month: arg };
+    else if (what === "how") this._how = !this._how;
+    this._draw();
+  }
+
+  _draw() {
+    const box = this.shadowRoot && this.shadowRoot.querySelector(".col");
+    if (!box || !this._hass) return;
+    const states = this._hass.states, daily = peWithFlows(costsDaily(states), states, costsHistoryRows), wf = states["sensor.pe_cost_waterfall"];
+    const names = (wf && wf.attributes && wf.attributes.names) || {};
+    if (!daily.length) { box.innerHTML = `<ha-card><span class="sub">No complete days yet. The figures appear after the first full day.</span></ha-card>`; return; }
+    const sel = this._sel, { rows, label } = peChosen(daily, sel);
+    const chip = (key, text) => `<button data-do="period" data-arg="${key}" aria-pressed="${!sel.from && sel.key === key}">${text}</button>`;
+    let html = `<div class="chips">${chip("today", "Today")}${chip("yesterday", "Yesterday")}${chip("week", "7 days")}${chip("days30", "30 days")}${chip("month", "Month")}${chip("year", "Year")}</div>`;
+    const month = sel.month || daily[daily.length - 1].date.slice(0, 7);
+    if (sel.key === "month") html += this._calendar(daily, month, names);
+    if (sel.key === "year" && !sel.from) html += this._year(daily, names);
+    if (!rows.length) { box.innerHTML = `${html}<ha-card><span class="sub">Nothing recorded for ${label.toLowerCase()} yet.</span></ha-card>`; return; }
+    const t = peTotals(rows, names, waterfallSteps);
+    html += `<ha-card><h4><span>${label}</span><button class="link" data-do="how">How is this worked out?</button></h4>
+      <div class="big">${peGbp(t.saved)}</div><div class="sub">saved · ${t.paid < -0.005 ? `you were paid ${peGbp(-t.paid)}` : `you paid ${peGbp(t.paid)}`} · ${peGbp(t.none)} with no solar or battery</div>
+      ${this._how ? `<div class="cap">Each half-hour is priced as it happened and compared with the same home with no solar or battery, then with solar, then with your tariff, then as PowerEngine ran it. The standing charge is included.</div>` : ""}${rows.some((d) => d.n) ? `<div class="cap">Figures this old are kept by the week, so the ends of the period can be a few days out.</div>` : ""}</ha-card>`;
+    const top = Math.max(0.01, ...t.parts.map((p) => Math.abs(p.value)));
+    const colour = (p) => (p.label === "Solar" ? PE_COLOURS.solar : p.label === "PowerEngine" ? PE_COLOURS.battery : p.label === (names.tariff || "tariff") ? PE_COLOURS.bought : PE_COLOURS.car);
+    html += `<ha-card><h4>Where the saving came from</h4>${t.parts.map((p) => `<div class="bar"><span>${p.label}</span><span><i style="width:${(Math.abs(p.value) / top) * 100}%;background:${colour(p)};opacity:${p.value < 0 ? 0.4 : 1}"></i></span><b>${peGbp(p.value)}</b></div>`).join("")}</ha-card>`;
+    const flows = peFlows(rows);
+    if (flows.links.length) {
+      html += `<ha-card><h4>Where the energy went</h4>${peSankey(flows.links, PE_COLOURS)}<div class="cap">Split between sources and uses is worked out from meter readings, so it is close, not exact.${flows.days < peDayCount(rows) ? ` Recorded for ${flows.days} of these ${peDayCount(rows)} days.` : ""}</div></ha-card>`;
+    }
+    if (rows.length > 1) html += this._running(rows, names);
+    box.innerHTML = html;
+  }
+
+  _calendar(daily, month, names) {
+    const by = new Map(daily.filter((d) => !d.n).map((d) => [d.date, d])), first = daily[0].date.slice(0, 7), last = daily[daily.length - 1].date.slice(0, 7);
+    const [y, m] = month.split("-").map(Number), days = new Date(Date.UTC(y, m, 0)).getUTCDate(), lead = (new Date(Date.UTC(y, m - 1, 1)).getUTCDay() + 6) % 7;
+    const paid = new Map();
+    for (let n = 1; n <= days; n += 1) { const d = by.get(`${month}-${String(n).padStart(2, "0")}`); if (d) paid.set(d.date, peTotals([d], names, waterfallSteps).paid); }
+    const max = Math.max(0.01, ...[...paid.values()]);
+    const sel = this._sel, a = sel.from, b = sel.to || sel.from;
+    let cells = ["M", "T", "W", "T", "F", "S", "S"].map((d) => `<span>${d}</span>`).join("") + "<i></i>".repeat(lead);
+    for (let n = 1; n <= days; n += 1) {
+      const date = `${month}-${String(n).padStart(2, "0")}`, v = paid.get(date);
+      const on = a && date >= (a < b ? a : b) && date <= (a < b ? b : a);
+      const bg = v === undefined ? "" : v < 0 ? "rgba(47,158,68,.3)" : `rgba(91,80,214,${(0.08 + (v / max) * 0.42).toFixed(2)})`;
+      cells += `<button data-do="day" data-arg="${date}" class="${on ? "sel" : ""}" ${v === undefined ? "disabled" : `style="background:${bg}"`}>${n}<small>${v === undefined ? "" : peGbp(v)}</small></button>`;
+    }
+    return `<ha-card><div class="month"><button data-do="month" data-arg="${peShift(month, -1)}" ${month <= first ? "disabled" : ""} aria-label="Previous month">‹</button>
+      <b>${peDayName(`${month}-01`, { month: "long", year: "numeric" })}</b><button data-do="month" data-arg="${peShift(month, 1)}" ${month >= last ? "disabled" : ""} aria-label="Next month">›</button></div>
+      <div class="cal">${cells}</div><div class="cap">What you paid; green means you were paid. Tap a day, then another (in any month) for the days between.
+      ${sel.from ? `<button class="link" data-do="clear">Show whole month</button>` : ""}</div></ha-card>`;
+  }
+
+  _year(daily, names) {
+    const months = [...new Set(daily.filter((d) => d.done).map((d) => d.date.slice(0, 7)))].slice(-12);
+    const values = months.map((m) => peTotals(daily.filter((d) => d.done && d.date.startsWith(m)), names, waterfallSteps).saved);
+    const max = Math.max(0.01, ...values), w = 336 / Math.max(6, months.length);
+    const bars = months.map((m, i) => {
+      const h = Math.max(2, (Math.max(0, values[i]) / max) * 104), x = 12 + i * w;
+      return `<g data-do="gomonth" data-arg="${m}" style="cursor:pointer"><rect x="${x}" y="0" width="${w}" height="146" fill="transparent"/><rect x="${x + 3}" y="${124 - h}" width="${w - 6}" height="${h}" rx="4" fill="${PE_COLOURS.battery}"/>
+        <text x="${x + w / 2}" y="${118 - h}" text-anchor="middle" class="lab">${Math.round(values[i])}</text><text x="${x + w / 2}" y="139" text-anchor="middle" class="lab">${peDayName(`${m}-01`, { month: "short" })}</text></g>`;
+    }).join("");
+    return `<ha-card><h4>Saved each month</h4><svg viewBox="0 0 360 146">${bars}<line x1="12" x2="348" y1="124" y2="124" class="axis"/></svg><div class="cap">Pounds. Tap a month to open it.</div></ha-card>`;
+  }
+
+  _running(rows, names) {
+    let a = 0, b = 0;
+    const pts = rows.map((d) => { const t = peTotals([d], names, waterfallSteps); a += t.none; b += t.paid; return [a, b]; });
+    const max = Math.max(1, ...pts.map((p) => p[0])), min = Math.min(0, ...pts.map((p) => p[1]));
+    const x = (i) => 8 + (i / (pts.length - 1)) * 310, y = (v) => 118 - ((v - min) / (max - min)) * 108;
+    const line = (k) => pts.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)} ${y(p[k]).toFixed(1)}`).join("");
+    const back = pts.map((p, i) => `L${x(i).toFixed(1)} ${y(p[1]).toFixed(1)}`).reverse().join("");
+    return `<ha-card><h4>Running cost</h4><svg viewBox="0 0 360 132"><line x1="8" x2="318" y1="${y(0)}" y2="${y(0)}" class="axis"/>
+      <path d="${line(0)}${back}Z" fill="${PE_COLOURS.battery}" opacity=".18"/><path d="${line(0)}" fill="none" stroke="${PE_COLOURS.sold}" stroke-width="2" stroke-dasharray="4 3"/>
+      <path d="${line(1)}" fill="none" stroke="${PE_COLOURS.battery}" stroke-width="3"/><text x="360" y="${y(a) + 4}" text-anchor="end" class="val">${peGbp(a)}</text><text x="360" y="${y(b) + 4}" text-anchor="end" class="val">${peGbp(b)}</text>
+      </svg><div class="cap">Dashed: with no solar or battery. Solid: what you paid. The shaded gap is the saving.</div></ha-card>`;
+  }
+}
+
+if (typeof customElements !== "undefined" && !customElements.get("powerengine-money-card")) {
+  customElements.define("powerengine-money-card", PowerEngineMoneyCard);
+}
+if (typeof module !== "undefined") {
+  module.exports = { ...module.exports, peChosen, peTotals, peFlows, peShift, peWithFlows, peDayCount };
+}

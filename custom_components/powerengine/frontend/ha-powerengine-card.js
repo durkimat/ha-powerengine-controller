@@ -7,7 +7,7 @@
  * an HA event; the app validates, writes config.yaml (with a backup) and
  * reports the result.
  */
-const CARD_VERSION = "0.9.258";
+const CARD_VERSION = "0.9.259";
 const VERSION_SENSOR = "sensor.pe_diag_version";
 const MODE_SENSOR = "sensor.pe_state_operation_mode";
 const CATALOGUE_SENSOR = "sensor.pe_map_catalogue";
@@ -1252,6 +1252,9 @@ class PowerEngineConfigCard extends (typeof HTMLElement !== "undefined" ? HTMLEl
       .group.dim { opacity: .6; }
       .groupchip:empty { display: none; }
       .grouphead { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin: 14px 0 2px; }
+      .off-page { display: none !important; }
+      .one-part details.group > summary.grouphead { display: none; }
+      .one-part { padding-top: 14px; }
       details.group > summary.grouphead { cursor: pointer; list-style: none; justify-content: flex-start; }
       details.group > summary.grouphead::-webkit-details-marker { display: none; }
       details.group > summary.grouphead::before { content: "▸"; color: var(--secondary-text-color); transition: transform .15s; display: inline-block; }
@@ -1304,6 +1307,20 @@ class PowerEngineConfigCard extends (typeof HTMLElement !== "undefined" ? HTMLEl
     const input = el("input", { type: "text", value: value || "", list: listId, placeholder: label || "entity id", onchange: (ev) => onChange(ev.target.value.trim()) });
     return [input, el("datalist", { id: listId }, ids.map((id) => el("option", { value: id })))];
   }
+
+  /** The new dashboard shows one part of this card on each settings page (config `show`: equipment, tariff, tools or
+   *  engine): the other groups are hidden, not left out, so the saved config is whole. */
+  _showOnly(content) {
+    const show = this._config && this._config.show;
+    if (!show || !Object.keys(this._groups).length) return;
+    const wanted = show === "engine" ? ["v1", "v2"] : [show];
+    Object.entries(this._groups).forEach(([key, g]) => { g.wrap.classList.toggle("off-page", !wanted.includes(key)); if (wanted.includes(key)) g.wrap.open = true; });
+    if (this._engineBox) this._engineBox.classList.toggle("off-page", show !== "engine");
+    content.classList.add("one-part");
+  }
+
+  /** Changes made here that have not been saved. */
+  get peUnsaved() { return this._clean !== undefined && JSON.stringify(this._draft) !== this._clean; }
 
   _build() {
     const root = this.shadowRoot;
@@ -1569,7 +1586,7 @@ class PowerEngineConfigCard extends (typeof HTMLElement !== "undefined" ? HTMLEl
           "setting", "alexa announcements summary finish end of grid event"));
       }
     };
-    if (!grouping.grouped) { grouping.house.forEach(renderTopic); renderNotifications(); }
+    if (!grouping.grouped && !this._config.show) { grouping.house.forEach(renderTopic); renderNotifications(); }
     else {
       // Your equipment, Tariff and events, Tools and messages (both engines use them), then the settings of the engine in
       // use: Engine v1 or Engine v2 (the other one is hidden)
@@ -1591,10 +1608,12 @@ class PowerEngineConfigCard extends (typeof HTMLElement !== "undefined" ? HTMLEl
         grouping.house.filter((t) => (TOPIC_GROUP[t.key] || "equipment") === key).forEach(renderTopic);
         if (key === "tools") renderNotifications();
       });
-      startGroup("v1", "Engine v1 settings");
-      grouping.v1.forEach((sec) => renderTopic(Object.assign({ roles: [], learning: [], system: [] }, sec)));
-      startGroup("v2", "Engine v2 settings");
-      this._renderV2Sections(section, track, sub);
+      if (grouping.grouped) {
+        startGroup("v1", "Engine v1 settings");
+        grouping.v1.forEach((sec) => renderTopic(Object.assign({ roles: [], learning: [], system: [] }, sec)));
+        startGroup("v2", "Engine v2 settings");
+        this._renderV2Sections(section, track, sub);
+      }
       host = content;
     }
 
@@ -1604,8 +1623,11 @@ class PowerEngineConfigCard extends (typeof HTMLElement !== "undefined" ? HTMLEl
     this._saveBtn = el("button", { class: "primary", onclick: () => this._save() }, "Save");
     this._resetBtn = el("button", { onclick: () => { this._built = false; this._maybeBuild(); } }, "Discard changes");
     content.append(el("div", { class: "actions" }, el("span", { class: "muted" }, `Card v${CARD_VERSION}`), this._resetBtn, this._saveBtn));
+    this._showOnly(content);
+    this._clean = JSON.stringify(this._draft);
 
-    root.append(this._style(), el("ha-card", { header: "PowerEngine configuration" }, content));
+    // (on a settings page of the new dashboard the page already has its own title)
+    root.append(this._style(), el("ha-card", this._config && this._config.show ? {} : { header: "PowerEngine configuration" }, content));
     if (this._readOnly) {
       content.querySelectorAll("input:not(.search), select, button:not(.link):not(.chip):not(.summary)").forEach((n) => { n.disabled = true; });
       this._pickers.forEach((pk) => { pk.disabled = true; });
@@ -1834,7 +1856,7 @@ class PowerEngineConfigCard extends (typeof HTMLElement !== "undefined" ? HTMLEl
   }
 
   _jumpToProblem() {
-    const first = (this._items || []).find((it) => it.node.classList.contains("req-bad"));
+    const first = (this._items || []).find((it) => it.node.classList.contains("req-bad") && !it.node.closest(".off-page"));
     if (!first) return;
     const s = this._sections[first.section];
     if (s) this._openWithGroup(s.details);
@@ -2132,8 +2154,11 @@ class PowerEngineConfigCard extends (typeof HTMLElement !== "undefined" ? HTMLEl
       if (s.offNote) s.offNote.style.display = off ? "" : "none";
     });
     if (this._summary) {
-      this._summary.textContent = reqBad ? `⚠ ${reqBad} required input${reqBad === 1 ? " needs" : "s need"} attention: show` : "✓ All required inputs are set";
-      this._summary.className = reqBad ? "summary bad" : "summary good";
+      // a settings page of the new dashboard speaks only for what it shows
+      const part = !!(this._config && this._config.show);
+      const bad = part ? (this._items || []).filter((it) => it.node.classList.contains("req-bad") && !it.node.closest(".off-page")).length : reqBad;
+      this._summary.textContent = bad ? `⚠ ${bad} required input${bad === 1 ? " needs" : "s need"} attention: show` : `✓ All required inputs${part ? " here" : ""} are set`;
+      this._summary.className = bad ? "summary bad" : "summary good";
     }
     if (this._filter === "attention" || this._query) this._applyFilter();
     const base = this._baseDraft(saved);
@@ -4574,6 +4599,13 @@ class PowerEngineSectionCard extends (typeof HTMLElement !== "undefined" ? HTMLE
         .body { padding: 4px 0 12px; }
       </style>
       <div class="sec"><details><summary><span class="t"></span><span class="hint"></span></summary><div class="body"></div></details></div>`;
+    if (this._config.boxed) {          // the new dashboard: the folded row is a card of its own, as its neighbours are
+      const sec = this.shadowRoot.querySelector(".sec"), box = document.createElement("ha-card");
+      sec.style.borderBottom = "none";
+      sec.style.padding = "0 12px";
+      sec.replaceWith(box);
+      box.append(sec);
+    }
     this._details = this.shadowRoot.querySelector("details");
     this._body = this.shadowRoot.querySelector(".body");
     this.shadowRoot.querySelector(".t").textContent = this._config.title;
@@ -9850,10 +9882,8 @@ if (typeof module !== "undefined") {
  * dashboard cards. The back arrow and the phone's back gesture close it. Used by the new dashboard (pe_core/newdash.py).
  *   rows: [{name, icon, cards: [card configs]}]   title: optional heading above the list */
 
-const SKIN = "--ha-card-border-radius: 16px; --ha-card-border-width: 0px; --ha-card-box-shadow: 0 1px 4px rgba(0,0,0,.12);";
-
 const MENU_CSS = `
-  :host { display: block; ${SKIN} }
+  :host { display: block; }
   h3 { margin: 6px 4px 8px; font-size: 13px; font-weight: 600; color: var(--secondary-text-color); }
   ha-card { overflow: hidden; }
   button.row { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 56px; padding: 8px 16px; border: 0;
@@ -9862,15 +9892,16 @@ const MENU_CSS = `
   button.row:first-child { border-top: 0; }
   button.row span { flex: 1; }
   button.row ha-icon { color: var(--secondary-text-color); }
-  .page { position: fixed; inset: 0; z-index: 6; display: flex; flex-direction: column; background: var(--primary-background-color);
-    color: var(--primary-text-color); }
+  /* a sheet over the page that lets the theme show: its background image where it has one, else the page behind, frosted */
+  .page { position: fixed; inset: 0; z-index: 6; display: flex; flex-direction: column; color: var(--primary-text-color);
+    background: var(--lovelace-background, color-mix(in srgb, var(--primary-background-color) 78%, transparent));
+    -webkit-backdrop-filter: blur(22px) saturate(1.2); backdrop-filter: blur(22px) saturate(1.2); }
   .page.in { animation: pe-in .22s ease-out; }
   .page.out { animation: pe-in .18s ease-in reverse forwards; }
   @keyframes pe-in { from { transform: translateX(100%); } to { transform: none; } }
   @media (prefers-reduced-motion: reduce) { .page.in, .page.out { animation: none; } }
   .bar { display: flex; align-items: center; gap: 8px; padding: calc(env(safe-area-inset-top, 0px) + 6px) 8px 6px;
-    background: var(--app-header-background-color, var(--card-background-color)); color: var(--app-header-text-color, var(--primary-text-color));
-    border-bottom: 1px solid var(--divider-color); }
+    background: color-mix(in srgb, var(--primary-background-color) 35%, transparent); border-bottom: 1px solid var(--divider-color); }
   .bar button { width: 44px; height: 44px; border: 0; background: none; color: inherit; cursor: pointer; }
   .bar b { font-size: 18px; font-weight: 500; }
   .body { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 12px 12px calc(env(safe-area-inset-bottom, 0px) + 24px); }
@@ -9934,6 +9965,7 @@ class PowerEngineMenuCard extends (typeof HTMLElement !== "undefined" ? HTMLElem
 
   async open(row) {
     if (this._page) return;
+    const id = `pe${(PowerEngineMenuCard.opened = (PowerEngineMenuCard.opened || 0) + 1)}`;
     const page = document.createElement("div");
     page.className = "page in";
     page.addEventListener("animationend", () => page.classList.remove("in"), { once: true });   // no transform left behind
@@ -9955,8 +9987,12 @@ class PowerEngineMenuCard extends (typeof HTMLElement !== "undefined" ? HTMLElem
     page.append(bar, body);
     this.shadowRoot.appendChild(page);
     this._page = page;
-    history.pushState({ ...(history.state || {}), peSub: true }, "");
-    this._pop = () => this.close();
+    history.pushState({ ...(history.state || {}), peSub: id }, "");
+    this._pop = () => {
+      if (history.state && history.state.peSub === id) return;     // something opened over this page (a dialog) has closed
+      if (this._unsaved() && !window.confirm("Leave without saving your changes?")) { history.pushState({ ...(history.state || {}), peSub: id }, ""); return; }
+      this.close();
+    };
     window.addEventListener("popstate", this._pop);
     back.addEventListener("click", () => history.back());
     for (const config of row.cards) {
@@ -9965,6 +10001,11 @@ class PowerEngineMenuCard extends (typeof HTMLElement !== "undefined" ? HTMLElem
       this._children.push(el);
       col.appendChild(el);
     }
+  }
+
+  /** Has a card on the open page got changes that leaving would lose? */
+  _unsaved() {
+    return (this._children || []).some((c) => [c, c._element, c.firstElementChild].some((x) => x && x.peUnsaved));
   }
 
   close() {
@@ -10710,7 +10751,7 @@ const pePictureEnv = {
 
 const PE_NOW_CSS = `
   :host { display: block; }
-  ha-card { overflow: hidden; border-radius: 16px; }
+  ha-card { overflow: hidden; }
   .head { padding: 12px 16px 10px; }
   .state { display: flex; align-items: center; gap: 8px; font-size: 18px; font-weight: 600; }
   .state i { width: 10px; height: 10px; border-radius: 50%; background: var(--secondary-text-color); }
@@ -10895,5 +10936,497 @@ if (typeof customElements !== "undefined" && !customElements.get("powerengine-no
 }
 if (typeof module !== "undefined") {
   module.exports = { ...module.exports, peNum, peNowReadings, peNowStatus, pePriceLine, peSunPosition, pePanelAzimuth, peWeather, PE_NOW_IDS };
+}
+/* custom:powerengine-today-card: today on one time line, or round a 24 hour clock (the viewer chooses; remembered per
+ * browser). What has happened is solid, what is planned is faded. Reads sensor.pe_state_today (pe_core/todayview.py). */
+
+// one colour per thing, everywhere in the new dashboard (checked for colour blindness, light and dark)
+const PE_COLOURS = { solar: "#b88a00", home: "#1f8fce", car: "#a8329c", battery: "#2f9e44", bought: "#5b50d6", sold: "#d5542c" };
+const PE_ACTS = {
+  self_use: ["Self-use", "#2f9e44"], hold: ["Holding", "#8a8f98"], grid_charge: ["Charging from the grid", "#5b50d6"],
+  export: ["Selling", "#d5542c"], force_discharge: ["Discharging", "#a8329c"], mixed: ["Changed", "#b0b4bb"],
+};
+const PE_TODAY_KEY = "powerengine-today-view";
+
+const peHalfHour = (i) => `${String(Math.floor(i / 2) % 24).padStart(2, "0")}:${i % 2 ? "30" : "00"}`;
+
+/** The sensor's arrays as one row per half-hour, power in kW. Null when there is nothing to draw. Pure. */
+function peTodayRows(attrs) {
+  const a = attrs || {};
+  if (!Array.isArray(a.soc) || !a.soc.length) return null;
+  const at = (k, i) => (Array.isArray(a[k]) && a[k][i] !== undefined ? a[k][i] : null);
+  const kw = (v) => (v === null ? null : v * 2);
+  return a.soc.map((_, i) => ({ i, soc: at("soc", i), solar: kw(at("solar", i)), house: kw(at("house", i)), car: kw(at("car", i)),
+    grid: kw(at("grid", i)), price: at("price", i), act: at("act", i) }));
+}
+
+/** Money bought less money sold up to and including half-hour `upto`, in pounds. Pure. */
+function peSpent(rows, upto, exportPence) {
+  let p = 0;
+  for (const r of rows) {
+    if (r.i > upto || r.grid === null) continue;
+    const kwh = r.grid / 2;
+    p += kwh > 0 ? kwh * (r.price || 0) : kwh * (exportPence || 0);
+  }
+  return p / 100;
+}
+
+const peFix = (v) => v.toFixed(1);
+const peKw = (v) => (v === null ? "?" : Math.abs(v) < 0.08 ? "–" : `${peFix(Math.abs(v))} kW`);
+
+/** A path through the known values only: a gap stays a gap. Pure. */
+function peLine(rows, key, from, to, x, y) {
+  let d = "", pen = false;
+  for (const r of rows) {
+    if (r.i < from || r.i > to) continue;
+    if (r[key] === null) { pen = false; continue; }
+    d += `${pen ? "L" : "M"}${peFix(x(r.i))} ${peFix(y(r[key]))}`;
+    pen = true;
+  }
+  return d;
+}
+
+const peCheap = (rows) => {
+  const prices = rows.map((r) => r.price).filter((p) => p !== null);
+  if (!prices.length) return { min: null, max: null, cheap: () => false };
+  const min = Math.min(...prices), max = Math.max(...prices);
+  return { min, max, cheap: (p) => max > min * 1.25 && p <= min + (max - min) * 0.25 };
+};
+
+function peTimeline(rows, now, probe) {
+  const n = rows.length, X = (i) => 8 + ((i + 0.5) / n) * 316, w = 316 / n;
+  const ySoc = (v) => 140 - v * 0.82;
+  const top = Math.max(2, ...rows.map((r) => Math.max(r.solar || 0, r.house || 0, Math.abs(r.grid || 0))));
+  const yP = (v) => 222 - (Math.max(-top * 0.5, Math.min(top, v)) / top) * 58;
+  const price = peCheap(rows);
+  let out = "";
+  const lab = (x, y, t, anchor = "start") => `<text x="${x}" y="${y}" text-anchor="${anchor}" class="lab">${t}</text>`;
+  out += lab(8, 10, "Price per unit");
+  if (price.max !== null) out += lab(360, 24, `${Math.round(price.max)}p`, "end") + lab(360, 40, `${Math.round(price.min)}p`, "end");
+  for (const r of rows) {
+    if (r.price === null) continue;
+    const h = 5 + (r.price / (price.max || 1)) * 19;
+    out += `<rect x="${peFix(8 + r.i * w)}" y="${peFix(40 - h)}" width="${peFix(w - 0.6)}" height="${peFix(h)}" rx="1" fill="${price.cheap(r.price) ? "#2f9e44" : "#e0962a"}" opacity="${r.i > now ? 0.5 : 1}"/>`;
+  }
+  out += lab(8, 54, "Battery");
+  for (const v of [0, 50, 100]) out += `<line x1="8" x2="324" y1="${ySoc(v)}" y2="${ySoc(v)}" class="grid"/>` + lab(360, ySoc(v) + 4, `${v}%`, "end");
+  const past = peLine(rows, "soc", 0, now, X, ySoc), ahead = peLine(rows, "soc", now, n - 1, X, ySoc);
+  out += `<path d="${past}" fill="none" stroke="${PE_COLOURS.battery}" stroke-width="3" stroke-linejoin="round"/>`;
+  out += `<path d="${ahead}" fill="none" stroke="${PE_COLOURS.battery}" stroke-width="2" stroke-dasharray="4 4"/>`;
+  out += lab(8, 156, "Power") + `<line x1="8" x2="324" y1="${yP(0)}" y2="${yP(0)}" class="grid"/>` + lab(360, yP(top) + 8, `${Math.ceil(top)} kW`, "end") + lab(360, yP(0) + 4, "0", "end");
+  for (const r of rows) {
+    const bar = (v, colour) => { if (v === null || Math.abs(v) < 0.1) return ""; const a = yP(0), b = yP(v);
+      return `<rect x="${peFix(8 + r.i * w + 0.6)}" y="${peFix(Math.min(a, b))}" width="${peFix(w - 1.2)}" height="${peFix(Math.abs(a - b))}" rx="1" fill="${colour}" opacity="${r.i > now ? 0.3 : 0.7}"/>`; };
+    out += bar(r.grid, r.grid > 0 ? PE_COLOURS.bought : PE_COLOURS.sold);
+  }
+  out += `<path d="${peLine(rows, "solar", 0, n - 1, X, yP)}" fill="none" stroke="${PE_COLOURS.solar}" stroke-width="2.5" stroke-linejoin="round"/>`;
+  out += `<path d="${peLine(rows, "house", 0, n - 1, X, yP)}" fill="none" stroke="${PE_COLOURS.home}" stroke-width="2" stroke-linejoin="round"/>`;
+  for (const r of rows) {
+    const act = PE_ACTS[r.act];
+    if (act) out += `<rect x="${peFix(8 + r.i * w)}" y="258" width="${peFix(w + 0.3)}" height="8" fill="${act[1]}" opacity="${r.i > now ? 0.45 : 1}"/>`;
+  }
+  out += `<line x1="${X(now)}" x2="${X(now)}" y1="14" y2="268" class="now"/>`;
+  if (probe !== null) out += `<line x1="${X(probe)}" x2="${X(probe)}" y1="14" y2="268" class="probe"/>`;
+  for (const h of [0, 6, 12, 18, 24]) out += lab(8 + (h / 24) * 316, 279, String(h).padStart(2, "0"), "middle");
+  return `<svg class="tl" viewBox="0 0 360 283" style="touch-action:pan-y">${out}</svg>`;
+}
+
+/** The dial: each ring is a base line with bars standing out from it or hanging in. */
+function peClock(rows, now, probe, dial, exportPence) {
+  const C = 180, n = rows.length, ang = (i) => (i / n) * 2 * Math.PI - Math.PI / 2;
+  const pt = (i, r) => [C + Math.cos(ang(i)) * r, C + Math.sin(ang(i)) * r].map((v) => v.toFixed(2)).join(" ");
+  const seg = (a, b, r1, r2) => `M${pt(a, r2)}A${r2} ${r2} 0 0 1 ${pt(b, r2)}L${pt(b, r1)}A${r1} ${r1} 0 0 0 ${pt(a, r1)}Z`;
+  const at = probe === null ? now : probe, money = dial === "Money", HR = 112, GR = 62;
+  const price = peCheap(rows);
+  let out = `<path d="${seg(at, at + 1, 40, 166)}" class="pick"/>`;
+  for (const r of [HR + 17.5, HR + 35, GR + 14, GR + 28]) out += `<circle cx="${C}" cy="${C}" r="${r}" class="ring"/>`;
+  const bar = (i, base, len, colour) => (Math.abs(len) < 0.6 ? "" :
+    `<path d="${seg(i + 0.08, i + 0.92, Math.min(base, base + len), Math.max(base, base + len))}" fill="${colour}" opacity="${i > now ? 0.3 : i === at ? 1 : 0.85}"/>`);
+  for (const r of rows) {
+    out += bar(r.i, HR + 2.5, Math.min(5, r.solar || 0) * 7, PE_COLOURS.solar) + bar(r.i, HR - 2.5, -Math.min(5, r.house || 0) * 7, PE_COLOURS.home);
+    if (r.grid !== null) {
+      const paid = r.grid > 0 ? (r.grid / 2) * (r.price || 0) : (r.grid / 2) * (exportPence || 0);
+      const len = money ? Math.max(-42, Math.min(42, paid * 0.66)) : Math.max(-20, Math.min(42, r.grid * 4));
+      out += bar(r.i, len > 0 ? GR + 2.5 : GR - 2.5, len, len > 0 ? PE_COLOURS.bought : PE_COLOURS.sold);
+    }
+    if (r.price !== null) out += `<path d="${seg(r.i, r.i + 1.02, HR - 2, HR + 2)}" fill="${price.cheap(r.price) ? "#2f9e44" : "#e0962a"}"/>`;
+    const act = PE_ACTS[r.act];
+    out += `<path d="${seg(r.i, r.i + 1.02, GR - 2, GR + 2)}" fill="${act ? act[1] : "#8886"}" opacity="${r.i > now ? 0.45 : 1}"/>`;
+    if ((r.car || 0) > 0.1) out += `<path d="${seg(r.i, r.i + 1.02, 149, 152)}" fill="${PE_COLOURS.car}"/>`;
+    if (r.soc !== null) out += `<path d="${seg(r.i, r.i + 1.02, 154, 154 + Math.max(1, r.soc * 0.14))}" fill="${PE_COLOURS.battery}" opacity="${r.i > now ? 0.3 : 1}"/>`;
+  }
+  out += `<circle cx="${C}" cy="${C}" r="168" class="ring solid"/>`;
+  for (const h of [0, 3, 6, 9, 12, 15, 18, 21]) {
+    const [x, y] = pt((h / 24) * n, 177).split(" ");
+    out += `<text x="${x}" y="${+y + 4}" text-anchor="middle" class="lab">${String(h).padStart(2, "0")}</text>`;
+  }
+  out += `<line x1="${pt(now + 0.5, 40).split(" ")[0]}" y1="${pt(now + 0.5, 40).split(" ")[1]}" x2="${pt(now + 0.5, 168).split(" ")[0]}" y2="${pt(now + 0.5, 168).split(" ")[1]}" class="now"/>`;
+  const spent = peSpent(rows, at, exportPence), row = rows[at];
+  const big = money ? `${spent < -0.005 ? "+" : ""}£${Math.abs(spent).toFixed(2)}` : row.soc === null ? "?" : `${Math.round(row.soc)}%`;
+  out += `<text x="${C}" y="${C - 15}" text-anchor="middle" class="lab">${peHalfHour(at)}</text><text x="${C}" y="${C + 8}" text-anchor="middle" class="big">${big}</text>
+    <text x="${C}" y="${C + 22}" text-anchor="middle" class="lab">${money ? (spent < 0 ? "earned" : "spent") + (at >= now ? " by then" : " so far") : "battery"}</text>`;
+  return `<svg class="ck" viewBox="-6 -8 372 376" style="touch-action:none">${out}</svg>`;
+}
+
+const PE_TODAY_CSS = `
+  :host { display: block; }
+  ha-card { padding: 12px 12px 10px; }
+  .top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+  .top b { font-size: 16px; font-weight: 600; }
+  .seg { display: inline-flex; border: 1px solid var(--divider-color); border-radius: 999px; overflow: hidden; }
+  .seg button { border: 0; background: none; color: var(--secondary-text-color); font: inherit; font-size: 13px; padding: 7px 14px; cursor: pointer; }
+  .seg button[aria-pressed="true"] { background: var(--primary-color); color: var(--text-primary-color, #fff); }
+  .ro strong { font-size: 13px; }
+  .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 6px 0 8px; }
+  .tiles div { border-radius: 10px; padding: 5px 8px; background: rgba(127,127,127,.12); min-width: 0; }
+  .tiles i, .keys i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; }
+  .tiles small { font-size: 11px; color: var(--secondary-text-color); }
+  .tiles b { display: block; font-size: 15px; white-space: nowrap; }
+  svg { width: 100%; height: auto; max-width: 560px; display: block; margin: 0 auto; }
+  .lab { font-size: 10px; fill: var(--secondary-text-color); }
+  .big { font-size: 23px; font-weight: 700; fill: var(--primary-text-color); }
+  .grid { stroke: var(--divider-color); }
+  .ring { fill: none; stroke: var(--divider-color); stroke-dasharray: 2 4; }
+  .ring.solid { stroke-dasharray: none; }
+  .now { stroke: var(--primary-text-color); stroke-width: 1.5; }
+  .probe { stroke: var(--secondary-text-color); stroke-dasharray: 2 3; }
+  .pick { fill: var(--primary-text-color); opacity: .1; }
+  .keys .strip { flex-basis: 100%; text-align: center; margin-top: 2px; }
+  .keys { display: flex; flex-wrap: wrap; gap: 4px 12px; justify-content: center; font-size: 11px; color: var(--secondary-text-color); margin-top: 6px; }
+  .note { text-align: center; font-size: 11px; color: var(--secondary-text-color); margin-top: 4px; }
+  .mini { display: flex; justify-content: center; margin-bottom: 4px; }
+`;
+
+class PowerEngineTodayCard extends (typeof HTMLElement !== "undefined" ? HTMLElement : class {}) {
+  setConfig(config) {
+    this._config = config || {};
+    if (!this.shadowRoot) this.attachShadow({ mode: "open" });
+    this._probe = null;
+    this._dial = "Power";
+    let view = null;
+    try { view = window.localStorage.getItem(PE_TODAY_KEY); } catch (e) { /* private mode */ }
+    this._view = view === "Clock" ? "Clock" : "Timeline";
+    this.shadowRoot.innerHTML = `<style>${PE_TODAY_CSS}</style><ha-card><div class="top"><b>Today</b><span class="seg views"></span></div><div class="ro"></div><div class="chart"></div><div class="keys"></div></ha-card>`;
+    const seg = this.shadowRoot.querySelector(".views");
+    for (const v of ["Timeline", "Clock"]) {
+      const b = document.createElement("button");
+      b.textContent = v;
+      b.addEventListener("click", () => { this._view = v; try { window.localStorage.setItem(PE_TODAY_KEY, v); } catch (e) { /* private */ } this._draw(); });
+      seg.appendChild(b);
+    }
+    const chart = this.shadowRoot.querySelector(".chart");
+    const pick = (ev) => {
+      if (ev.type === "pointermove" && ev.pointerType === "mouse" && !ev.buttons && this._view === "Clock") return;
+      const svg = chart.querySelector("svg"), rows = this._rows;
+      if (!svg || !rows) return;
+      const r = svg.getBoundingClientRect(), n = rows.length;
+      let i;
+      if (this._view === "Clock") {
+        const a = Math.atan2(ev.clientY - r.top - r.height / 2, ev.clientX - r.left - r.width / 2) + Math.PI / 2;
+        i = Math.floor((((a + 2 * Math.PI) % (2 * Math.PI)) / (2 * Math.PI)) * n);
+      } else i = Math.floor((((ev.clientX - r.left) / r.width) * 360 - 8) / 316 * n);
+      i = Math.max(0, Math.min(n - 1, i));
+      if (i !== this._probe) { this._probe = i; this._draw(); }
+    };
+    chart.addEventListener("pointerdown", pick);
+    chart.addEventListener("pointermove", pick);
+  }
+
+  getCardSize() { return 8; }
+
+  set hass(hass) {
+    this._hass = hass;
+    const s = hass.states["sensor.pe_state_today"], e = hass.states["sensor.pe_state_export_rate"];
+    if (s === this._seen && e === this._seenExport) return;
+    this._seen = s;
+    this._seenExport = e;
+    this._rows = peTodayRows(s && s.attributes);
+    this._now = s && s.attributes ? s.attributes.now || 0 : 0;
+    this._export = e && e.attributes ? e.attributes.pence : 0;
+    this._draw();
+  }
+
+  _draw() {
+    const root = this.shadowRoot, rows = this._rows;
+    if (!root) return;
+    root.querySelectorAll(".views button").forEach((b) => b.setAttribute("aria-pressed", String(b.textContent === this._view)));
+    const chart = root.querySelector(".chart"), ro = root.querySelector(".ro"), keys = root.querySelector(".keys");
+    if (!rows) { ro.textContent = ""; keys.textContent = ""; chart.innerHTML = `<div class="note">Nothing to show yet.</div>`; return; }
+    const now = Math.min(this._now, rows.length - 1), at = this._probe === null ? now : Math.min(this._probe, rows.length - 1), r = rows[at];
+    const tile = (label, value, colour) => `<div><i style="background:${colour}"></i><small>${label}</small><b>${value}</b></div>`;
+    const act = PE_ACTS[r.act];
+    ro.innerHTML = `<strong>${peHalfHour(at)}${at > now ? " · planned" : ""}${act ? ` · ${act[0]}` : ""}</strong><div class="tiles">`
+      + tile("Battery", r.soc === null ? "?" : `${Math.round(r.soc)}%`, PE_COLOURS.battery)
+      + tile("Price", r.price === null ? "?" : `${Math.round(r.price * 100) / 100}p`, "#e0962a")
+      + tile("Sun", peKw(r.solar), PE_COLOURS.solar) + tile("Home", peKw(r.house), PE_COLOURS.home)
+      + tile(r.grid !== null && r.grid < 0 ? "Selling" : "Buying", peKw(r.grid), r.grid !== null && r.grid < 0 ? PE_COLOURS.sold : PE_COLOURS.bought)
+      + tile("Car", at > now || r.car === null ? "–" : peKw(r.car), PE_COLOURS.car) + "</div>";
+    if (this._view === "Clock") {
+      chart.innerHTML = `<div class="mini"><span class="seg">${["Power", "Money"].map((d) => `<button data-dial="${d}" aria-pressed="${d === this._dial}">${d}</button>`).join("")}</span></div>`
+        + peClock(rows, now, this._probe === null ? null : at, this._dial, this._export)
+        + `<div class="note">Edge: battery · outer ring: sun out, house in · inner ring: ${this._dial === "Money" ? "paid out, earned in" : "bought out, sold in"}</div>`;
+      chart.querySelectorAll("[data-dial]").forEach((b) => b.addEventListener("click", () => { this._dial = b.dataset.dial; this._draw(); }));
+    } else chart.innerHTML = peTimeline(rows, now, this._probe === null ? null : at);
+    const key = (c, l) => `<span><i style="background:${c}"></i>${l}</span>`;
+    const acts = [...new Set(rows.map((x) => x.act).filter((a) => PE_ACTS[a]))];
+    keys.innerHTML = key(PE_COLOURS.solar, "Sun") + key(PE_COLOURS.home, "Home") + key(PE_COLOURS.bought, "Bought") + key(PE_COLOURS.sold, "Sold")
+      + `<span class="strip">${this._view === "Clock" ? "Inner line" : "Bottom strip"}:</span>` + acts.map((a) => key(PE_ACTS[a][1], PE_ACTS[a][0])).join("");
+  }
+}
+
+if (typeof customElements !== "undefined" && !customElements.get("powerengine-today-card")) {
+  customElements.define("powerengine-today-card", PowerEngineTodayCard);
+}
+if (typeof module !== "undefined") {
+  module.exports = { ...module.exports, peTodayRows, peSpent, peLine, peHalfHour };
+}
+/* custom:powerengine-money-card: the new dashboard's Costs page. Choose days, months or a year and see what was paid and
+ * saved, where the saving came from, and where the energy went. Ranges may cross months. It adds days up exactly as the
+ * present Costs page does (costsDaily, waterfallSteps in the main card). */
+
+const PE_FLOW_KEYS = ["s_h", "s_c", "s_b", "s_e", "b_h", "b_c", "b_e", "g_h", "g_c", "g_b"];   // pe_core/energy.FLOWS
+const PE_SINKS = { h: "Home", c: "Car", b: "Battery", e: "Sold" }, PE_SOURCES = { s: "Solar", b: "Battery", g: "Grid" };
+
+const peShift = (month, by) => { const [y, m] = month.split("-").map(Number); return new Date(Date.UTC(y, m - 1 + by, 1)).toISOString().slice(0, 7); };
+const peDayName = (date, opts) => new Date(`${date}T12:00:00Z`).toLocaleDateString("en-GB", Object.assign({ timeZone: "UTC" }, opts || { weekday: "short", day: "numeric", month: "short" }));
+
+const PE_FLOW_SENSORS = ["sensor.pe_cost_flows", "sensor.pe_cost_flows_2", "sensor.pe_cost_flows_3",
+  "sensor.pe_cost_flows_weeks", "sensor.pe_cost_flows_weeks_2"];
+// the figures older than about a month are in their own sensors (COSTS_HISTORY_SENSORS in the main card)
+const PE_MONEY_SENSORS = ["sensor.pe_cost_waterfall", "sensor.pe_cost_history", "sensor.pe_cost_history_2", "sensor.pe_cost_history_3",
+  "sensor.pe_cost_history_weeks", "sensor.pe_cost_history_weeks_2", ...PE_FLOW_SENSORS];
+
+/** The older days' flows put back on their rows (the last month's rows bring their own). Pure (`unpack` is the main
+ *  card's costsHistoryRows). */
+function peWithFlows(daily, states, unpack) {
+  const by = new Map();
+  for (const id of PE_FLOW_SENSORS) {
+    for (const r of unpack(states[id] && states[id].attributes)) by.set(`${r.date}${r.fn ? "w" : ""}`, r);
+  }
+  return daily.map((d) => {
+    const r = !d.fl && by.get(`${d.date}${d.n ? "w" : ""}`);
+    return r ? Object.assign({}, d, { fl: PE_FLOW_KEYS.map((k) => r[k] || 0) }, r.fn ? { fn: r.fn } : {}) : d;
+  });
+}
+
+/** The last day a row covers: a row from long ago is a week (`n` days), dated its Monday. */
+const peLastDay = (d) => (d.n ? new Date(Date.parse(`${d.date}T12:00:00Z`) + 6 * 864e5).toISOString().slice(0, 10) : d.date);
+const peDayCount = (rows) => rows.reduce((a, d) => a + (d.n || 1), 0);
+
+/** {rows, label} for a selection {key, month, from, to}. Complete days only, except today. Pure. */
+function peChosen(daily, sel) {
+  const done = daily.filter((d) => d.done), last = daily.length ? daily[daily.length - 1].date : "";
+  const s = sel || {};
+  if (s.from) {
+    const to = s.to || s.from, a = s.from < to ? s.from : to, b = s.from < to ? to : s.from;
+    return { rows: daily.filter((d) => peLastDay(d) >= a && d.date <= b), label: a === b ? peDayName(a) : `${peDayName(a, { day: "numeric", month: "short" })} to ${peDayName(b, { day: "numeric", month: "short" })}` };
+  }
+  if (s.key === "today") return { rows: daily.filter((d) => !d.done && d.date === last), label: "Today so far" };
+  if (s.key === "yesterday") return { rows: done.slice(-1), label: "Yesterday" };
+  if (s.key === "days30") return { rows: done.slice(-30), label: "Last 30 days" };
+  if (s.key === "month") {
+    const month = s.month || last.slice(0, 7);
+    return { rows: done.filter((d) => d.date.startsWith(month)), label: peDayName(`${month}-01`, { month: "long", year: "numeric" }) };
+  }
+  if (s.key === "year") {
+    const year = s.year || last.slice(0, 4);
+    return { rows: done.filter((d) => d.date.startsWith(year)), label: `${year}` };
+  }
+  return { rows: done.slice(-7), label: "Last 7 days" };
+}
+
+/** Paid and saved for some days, and each step's saving, in pounds. Pure (uses the main card's waterfallSteps). */
+function peTotals(rows, names, stepsOf) {
+  const steps = stepsOf(rows, names).steps;
+  const paid = steps[steps.length - 1].value, none = steps[0].value;
+  return { paid, none, saved: none - paid, parts: steps.slice(1, -1).map((s) => ({ label: s.label, value: -s.value })) };
+}
+
+/** kWh by source and use over the days that have them. Pure. */
+function peFlows(rows) {
+  const withFlows = rows.filter((d) => Array.isArray(d.fl));
+  const sums = PE_FLOW_KEYS.map((_, i) => withFlows.reduce((a, d) => a + (d.fl[i] || 0), 0));
+  const links = PE_FLOW_KEYS.map((k, i) => ({ from: PE_SOURCES[k[0]], to: PE_SINKS[k[2]], kwh: sums[i] })).filter((l) => l.kwh > 0.05);
+  return { days: withFlows.reduce((a, d) => a + (d.n ? d.fn || 0 : 1), 0), links };
+}
+
+const peGbp = (v) => `${v < -0.005 ? "−" : ""}£${Math.abs(v) >= 100 ? Math.round(Math.abs(v)) : Math.abs(v).toFixed(2)}`;
+const PE_NODE_COLOURS = { Solar: "solar", Grid: "bought", Battery: "battery", Home: "home", Car: "car", Sold: "sold" };
+
+/** Sources on the left, uses on the right, ribbon width = kWh. */
+function peSankey(links, colours) {
+  const H = 250, total = (name, side) => links.filter((l) => l[side] === name).reduce((a, l) => a + l.kwh, 0);
+  const left = ["Solar", "Grid", "Battery"].filter((n) => total(n, "from") > 0), right = ["Home", "Car", "Battery", "Sold"].filter((n) => total(n, "to") > 0);
+  const scale = Math.min((H - 40 - (left.length - 1) * 12) / left.reduce((a, n) => a + total(n, "from"), 0),
+    (H - 40 - (right.length - 1) * 12) / right.reduce((a, n) => a + total(n, "to"), 0));
+  const place = (names, side) => {
+    const tall = names.reduce((a, n) => a + total(n, side) * scale, 0), gap = names.length > 1 ? Math.min(48, (H - 20 - tall) / (names.length - 1)) : 0;
+    let y = 10;
+    const out = {};
+    for (const n of names) { out[n] = { y, h: total(n, side) * scale, v: total(n, side), at: y }; y += out[n].h + gap; }
+    return out;
+  };
+  const L = place(left, "from"), R = place(right, "to");
+  let out = "";
+  for (const l of links) {
+    const a = L[l.from], b = R[l.to], h = l.kwh * scale, y1 = a.at, y2 = b.at;
+    a.at += h;
+    b.at += h;
+    out += `<path d="M82 ${y1}C180 ${y1} 180 ${y2} 278 ${y2}V${y2 + h}C180 ${y2 + h} 180 ${y1 + h} 82 ${y1 + h}Z" fill="${colours[PE_NODE_COLOURS[l.from]]}" opacity=".4"><title>${l.from} to ${l.to}: ${l.kwh.toFixed(1)} kWh</title></path>`;
+  }
+  const node = (o, x, tx, anchor) => {
+    let lastY = -99;
+    return Object.entries(o).map(([n, v]) => {
+      const ty = Math.max(lastY + 28, v.y + v.h / 2 - 2);
+      lastY = ty;
+      return `<rect x="${x}" y="${v.y}" width="8" height="${Math.max(2, v.h)}" rx="2" fill="${colours[PE_NODE_COLOURS[n]]}"/>
+        <text x="${tx}" y="${ty}" text-anchor="${anchor}" class="val">${n}</text><text x="${tx}" y="${ty + 13}" text-anchor="${anchor}" class="lab">${v.v.toFixed(v.v >= 100 ? 0 : 1)} kWh</text>`;
+    }).join("");
+  };
+  return `<svg viewBox="0 0 360 ${H + 10}">${out}${node(L, 74, 68, "end")}${node(R, 278, 292, "start")}</svg>`;
+}
+
+const PE_MONEY_CSS = `
+  :host { display: block; }
+  .col { display: flex; flex-direction: column; gap: 10px; }
+  ha-card { padding: 12px; display: block; }
+  .chips { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .chips button { border: 1px solid var(--divider-color); border-radius: 999px; background: var(--ha-card-background, var(--card-background-color)); color: var(--primary-text-color); font: inherit; font-size: 13px; padding: 8px 12px; cursor: pointer; }
+  .chips button[aria-pressed="true"] { background: var(--primary-color); border-color: var(--primary-color); color: var(--text-primary-color, #fff); }
+  h4 { margin: 0 0 8px; font-size: 14px; font-weight: 600; display: flex; justify-content: space-between; gap: 8px; }
+  .big { font-size: 34px; font-weight: 700; line-height: 1.1; }
+  .sub, .cap { font-size: 13px; color: var(--secondary-text-color); }
+  .cap { font-size: 11.5px; margin-top: 6px; }
+  .month { display: flex; align-items: center; justify-content: space-between; }
+  .month button { border: 0; background: none; color: inherit; font-size: 22px; width: 44px; height: 36px; cursor: pointer; }
+  .month button:disabled { opacity: .25; }
+  .cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; text-align: center; }
+  .cal span { font-size: 11px; color: var(--secondary-text-color); }
+  .cal button { border: 2px solid transparent; border-radius: 8px; background: none; color: var(--primary-text-color); font: inherit; font-size: 12px; padding: 4px 0; min-height: 40px; cursor: pointer; }
+  .cal button small { display: block; font-size: 9.5px; opacity: .8; }
+  .cal button:disabled { opacity: .3; cursor: default; }
+  .cal button.sel { border-color: var(--primary-color); }
+  svg { width: 100%; height: auto; display: block; max-width: 560px; margin: 0 auto; }
+  .lab { font-size: 10px; fill: var(--secondary-text-color); }
+  .val { font-size: 12px; font-weight: 600; fill: var(--primary-text-color); }
+  .axis { stroke: var(--divider-color); }
+  .bar { display: grid; grid-template-columns: minmax(90px, 1.2fr) 2fr auto; gap: 8px; align-items: center; font-size: 13px; margin: 6px 0; }
+  .bar i { display: block; height: 10px; border-radius: 4px; min-width: 2px; }
+  .link { border: 0; background: none; color: var(--primary-color); font: inherit; font-size: 12.5px; cursor: pointer; padding: 4px 0; }
+`;
+
+class PowerEngineMoneyCard extends (typeof HTMLElement !== "undefined" ? HTMLElement : class {}) {
+  setConfig(config) {
+    this._config = config || {};
+    if (!this.shadowRoot) this.attachShadow({ mode: "open" });
+    this.shadowRoot.innerHTML = `<style>${PE_MONEY_CSS}</style><div class="col"></div>`;
+    this._sel = { key: "week" };
+    this._how = false;
+    this.shadowRoot.addEventListener("click", (ev) => {
+      const t = ev.composedPath().find((e) => e.dataset && e.dataset.do);
+      if (t) this._do(t.dataset.do, t.dataset.arg);
+    });
+  }
+
+  getCardSize() { return 14; }
+
+  set hass(hass) {
+    const changed = !this._hass || PE_MONEY_SENSORS.some((id) => this._hass.states[id] !== hass.states[id]);
+    this._hass = hass;
+    if (changed) this._draw();
+  }
+
+  _do(what, arg) {
+    const sel = this._sel;
+    if (what === "period") this._sel = { key: arg };
+    else if (what === "month") this._sel = Object.assign({}, sel, { key: "month", month: arg });
+    else if (what === "day") {
+      // first tap picks a day, a second (in this month or another) takes the days between
+      this._sel = sel.from && !sel.to ? Object.assign({}, sel, { to: arg }) : Object.assign({}, sel, { from: arg, to: null });
+    } else if (what === "clear") this._sel = { key: "month", month: sel.month };
+    else if (what === "gomonth") this._sel = { key: "month", month: arg };
+    else if (what === "how") this._how = !this._how;
+    this._draw();
+  }
+
+  _draw() {
+    const box = this.shadowRoot && this.shadowRoot.querySelector(".col");
+    if (!box || !this._hass) return;
+    const states = this._hass.states, daily = peWithFlows(costsDaily(states), states, costsHistoryRows), wf = states["sensor.pe_cost_waterfall"];
+    const names = (wf && wf.attributes && wf.attributes.names) || {};
+    if (!daily.length) { box.innerHTML = `<ha-card><span class="sub">No complete days yet. The figures appear after the first full day.</span></ha-card>`; return; }
+    const sel = this._sel, { rows, label } = peChosen(daily, sel);
+    const chip = (key, text) => `<button data-do="period" data-arg="${key}" aria-pressed="${!sel.from && sel.key === key}">${text}</button>`;
+    let html = `<div class="chips">${chip("today", "Today")}${chip("yesterday", "Yesterday")}${chip("week", "7 days")}${chip("days30", "30 days")}${chip("month", "Month")}${chip("year", "Year")}</div>`;
+    const month = sel.month || daily[daily.length - 1].date.slice(0, 7);
+    if (sel.key === "month") html += this._calendar(daily, month, names);
+    if (sel.key === "year" && !sel.from) html += this._year(daily, names);
+    if (!rows.length) { box.innerHTML = `${html}<ha-card><span class="sub">Nothing recorded for ${label.toLowerCase()} yet.</span></ha-card>`; return; }
+    const t = peTotals(rows, names, waterfallSteps);
+    html += `<ha-card><h4><span>${label}</span><button class="link" data-do="how">How is this worked out?</button></h4>
+      <div class="big">${peGbp(t.saved)}</div><div class="sub">saved · ${t.paid < -0.005 ? `you were paid ${peGbp(-t.paid)}` : `you paid ${peGbp(t.paid)}`} · ${peGbp(t.none)} with no solar or battery</div>
+      ${this._how ? `<div class="cap">Each half-hour is priced as it happened and compared with the same home with no solar or battery, then with solar, then with your tariff, then as PowerEngine ran it. The standing charge is included.</div>` : ""}${rows.some((d) => d.n) ? `<div class="cap">Figures this old are kept by the week, so the ends of the period can be a few days out.</div>` : ""}</ha-card>`;
+    const top = Math.max(0.01, ...t.parts.map((p) => Math.abs(p.value)));
+    const colour = (p) => (p.label === "Solar" ? PE_COLOURS.solar : p.label === "PowerEngine" ? PE_COLOURS.battery : p.label === (names.tariff || "tariff") ? PE_COLOURS.bought : PE_COLOURS.car);
+    html += `<ha-card><h4>Where the saving came from</h4>${t.parts.map((p) => `<div class="bar"><span>${p.label}</span><span><i style="width:${(Math.abs(p.value) / top) * 100}%;background:${colour(p)};opacity:${p.value < 0 ? 0.4 : 1}"></i></span><b>${peGbp(p.value)}</b></div>`).join("")}</ha-card>`;
+    const flows = peFlows(rows);
+    if (flows.links.length) {
+      html += `<ha-card><h4>Where the energy went</h4>${peSankey(flows.links, PE_COLOURS)}<div class="cap">Split between sources and uses is worked out from meter readings, so it is close, not exact.${flows.days < peDayCount(rows) ? ` Recorded for ${flows.days} of these ${peDayCount(rows)} days.` : ""}</div></ha-card>`;
+    }
+    if (rows.length > 1) html += this._running(rows, names);
+    box.innerHTML = html;
+  }
+
+  _calendar(daily, month, names) {
+    const by = new Map(daily.filter((d) => !d.n).map((d) => [d.date, d])), first = daily[0].date.slice(0, 7), last = daily[daily.length - 1].date.slice(0, 7);
+    const [y, m] = month.split("-").map(Number), days = new Date(Date.UTC(y, m, 0)).getUTCDate(), lead = (new Date(Date.UTC(y, m - 1, 1)).getUTCDay() + 6) % 7;
+    const paid = new Map();
+    for (let n = 1; n <= days; n += 1) { const d = by.get(`${month}-${String(n).padStart(2, "0")}`); if (d) paid.set(d.date, peTotals([d], names, waterfallSteps).paid); }
+    const max = Math.max(0.01, ...[...paid.values()]);
+    const sel = this._sel, a = sel.from, b = sel.to || sel.from;
+    let cells = ["M", "T", "W", "T", "F", "S", "S"].map((d) => `<span>${d}</span>`).join("") + "<i></i>".repeat(lead);
+    for (let n = 1; n <= days; n += 1) {
+      const date = `${month}-${String(n).padStart(2, "0")}`, v = paid.get(date);
+      const on = a && date >= (a < b ? a : b) && date <= (a < b ? b : a);
+      const bg = v === undefined ? "" : v < 0 ? "rgba(47,158,68,.3)" : `rgba(91,80,214,${(0.08 + (v / max) * 0.42).toFixed(2)})`;
+      cells += `<button data-do="day" data-arg="${date}" class="${on ? "sel" : ""}" ${v === undefined ? "disabled" : `style="background:${bg}"`}>${n}<small>${v === undefined ? "" : peGbp(v)}</small></button>`;
+    }
+    return `<ha-card><div class="month"><button data-do="month" data-arg="${peShift(month, -1)}" ${month <= first ? "disabled" : ""} aria-label="Previous month">‹</button>
+      <b>${peDayName(`${month}-01`, { month: "long", year: "numeric" })}</b><button data-do="month" data-arg="${peShift(month, 1)}" ${month >= last ? "disabled" : ""} aria-label="Next month">›</button></div>
+      <div class="cal">${cells}</div><div class="cap">What you paid; green means you were paid. Tap a day, then another (in any month) for the days between.
+      ${sel.from ? `<button class="link" data-do="clear">Show whole month</button>` : ""}</div></ha-card>`;
+  }
+
+  _year(daily, names) {
+    const months = [...new Set(daily.filter((d) => d.done).map((d) => d.date.slice(0, 7)))].slice(-12);
+    const values = months.map((m) => peTotals(daily.filter((d) => d.done && d.date.startsWith(m)), names, waterfallSteps).saved);
+    const max = Math.max(0.01, ...values), w = 336 / Math.max(6, months.length);
+    const bars = months.map((m, i) => {
+      const h = Math.max(2, (Math.max(0, values[i]) / max) * 104), x = 12 + i * w;
+      return `<g data-do="gomonth" data-arg="${m}" style="cursor:pointer"><rect x="${x}" y="0" width="${w}" height="146" fill="transparent"/><rect x="${x + 3}" y="${124 - h}" width="${w - 6}" height="${h}" rx="4" fill="${PE_COLOURS.battery}"/>
+        <text x="${x + w / 2}" y="${118 - h}" text-anchor="middle" class="lab">${Math.round(values[i])}</text><text x="${x + w / 2}" y="139" text-anchor="middle" class="lab">${peDayName(`${m}-01`, { month: "short" })}</text></g>`;
+    }).join("");
+    return `<ha-card><h4>Saved each month</h4><svg viewBox="0 0 360 146">${bars}<line x1="12" x2="348" y1="124" y2="124" class="axis"/></svg><div class="cap">Pounds. Tap a month to open it.</div></ha-card>`;
+  }
+
+  _running(rows, names) {
+    let a = 0, b = 0;
+    const pts = rows.map((d) => { const t = peTotals([d], names, waterfallSteps); a += t.none; b += t.paid; return [a, b]; });
+    const max = Math.max(1, ...pts.map((p) => p[0])), min = Math.min(0, ...pts.map((p) => p[1]));
+    const x = (i) => 8 + (i / (pts.length - 1)) * 310, y = (v) => 118 - ((v - min) / (max - min)) * 108;
+    const line = (k) => pts.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)} ${y(p[k]).toFixed(1)}`).join("");
+    const back = pts.map((p, i) => `L${x(i).toFixed(1)} ${y(p[1]).toFixed(1)}`).reverse().join("");
+    return `<ha-card><h4>Running cost</h4><svg viewBox="0 0 360 132"><line x1="8" x2="318" y1="${y(0)}" y2="${y(0)}" class="axis"/>
+      <path d="${line(0)}${back}Z" fill="${PE_COLOURS.battery}" opacity=".18"/><path d="${line(0)}" fill="none" stroke="${PE_COLOURS.sold}" stroke-width="2" stroke-dasharray="4 3"/>
+      <path d="${line(1)}" fill="none" stroke="${PE_COLOURS.battery}" stroke-width="3"/><text x="360" y="${y(a) + 4}" text-anchor="end" class="val">${peGbp(a)}</text><text x="360" y="${y(b) + 4}" text-anchor="end" class="val">${peGbp(b)}</text>
+      </svg><div class="cap">Dashed: with no solar or battery. Solid: what you paid. The shaded gap is the saving.</div></ha-card>`;
+  }
+}
+
+if (typeof customElements !== "undefined" && !customElements.get("powerengine-money-card")) {
+  customElements.define("powerengine-money-card", PowerEngineMoneyCard);
+}
+if (typeof module !== "undefined") {
+  module.exports = { ...module.exports, peChosen, peTotals, peFlows, peShift, peWithFlows, peDayCount };
 }
 })();

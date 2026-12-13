@@ -155,6 +155,7 @@ from pe_core.smartcharge import SmartCharger, ask_message, worth_asking
 from pe_core.status import entity_states, short
 from pe_core.store import coerce_flags, save_config, with_operation
 from pe_core.tariff import describe_window, fixed_window, overnight_window
+from pe_core.todayview import today_view
 from pe_core.v2flows import FLOW_ROLES as V2_FLOW_ROLES
 from pe_core.v2flows import day_end as v2_day_end
 from pe_core.v2flows import real_flows
@@ -1958,6 +1959,21 @@ class Engine:
                 text = f"Control stopped, so this plan is not being sent to the inverter. {attrs.get('text', state)}"
                 state, attrs = text[:254], dict(attrs, text=text)
             self._publish_if_changed(key, state, attrs)
+        self._publish_today()
+
+    def _publish_today(self):
+        """sensor.pe_state_today: today's half-hours, recorded then planned (the new dashboard's Today chart)."""
+        if self.costbook is None or self._get_publisher() is None:
+            return
+        try:
+            tz = self.tz or timezone.utc
+            now = datetime.now(timezone.utc)
+            day = now.astimezone(tz).date()
+            plan = getattr(self, "plan", None)
+            view = today_view(self.costbook.day_records(day), plan.slots if plan else [], now, tz)
+            self._publish_if_changed("state_today", day.isoformat(), view)
+        except Exception as err:
+            self._warn_daily("today_view", f"Could not build today's chart: {err!r}")
 
     def _snapshot_plan(self, now):
         """Keep the first plan of each local day (Health tab accuracy), and the first plan of each hour (Plan
