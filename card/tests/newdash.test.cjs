@@ -61,6 +61,46 @@ test("weather", () => {
 
 test("the joined card parses as one script", () => {
   const dir = path.join(__dirname, "..", "new");
-  const parts = ["menu.js", "picture.js", "picture-life.js", "now.js"].map((f) => fs.readFileSync(path.join(dir, f), "utf8"));
+  const parts = ["menu.js", "picture.js", "picture-life.js", "now.js", "today.js", "money.js"].map((f) => fs.readFileSync(path.join(dir, f), "utf8"));
   assert.doesNotThrow(() => new Function(`(() => {\n${parts.join("")}})();`));
+});
+
+const today = require("../new/today.js");
+const money = require("../new/money.js");
+
+test("today: half-hour energy is shown as power, and gaps stay gaps", () => {
+  const rows = today.peTodayRows({ soc: [50, null, 60], solar: [0.5, null, 1], house: [0.25, 0.2, 0.1], car: [0, null, null],
+    grid: [1, null, -0.5], price: [7, 30, 30], act: ["grid_charge", null, "export"] });
+  assert.equal(rows.length, 3);
+  assert.equal(rows[0].solar, 1);
+  assert.equal(rows[1].solar, null);
+  assert.equal(today.peTodayRows({}), null);
+  assert.equal(today.peLine(rows, "soc", 0, 2, (i) => i, (v) => v), "M0.0 50.0M2.0 60.0");
+  // bought 1 kWh at 7p, then sold 0.5 kWh at 15p
+  assert.ok(Math.abs(today.peSpent(rows, 2, 15) - (1 * 7 - 0.5 * 15) / 100) < 1e-9);
+  assert.equal(today.peHalfHour(35), "17:30");
+});
+
+test("costs: a chosen range can cross months, either way round", () => {
+  const daily = ["2026-10-30", "2026-10-31", "2026-11-01", "2026-11-02"].map((date, i) => ({ date, done: i < 3 }));
+  const picked = money.peChosen(daily, { from: "2026-11-01", to: "2026-10-31" });
+  assert.deepEqual(picked.rows.map((r) => r.date), ["2026-10-31", "2026-11-01"]);
+  assert.deepEqual(money.peChosen(daily, { key: "today" }).rows.map((r) => r.date), ["2026-11-02"]);
+  assert.deepEqual(money.peChosen(daily, { key: "month", month: "2026-10" }).rows.map((r) => r.date), ["2026-10-30", "2026-10-31"]);
+  assert.equal(money.peShift("2026-01", -1), "2025-12");
+});
+
+test("costs: energy flows add up over the days that have them", () => {
+  const flows = money.peFlows([{ fl: [1, 0, 2, 0, 3, 0, 0, 4, 0, 0] }, { fl: [1, 0, 0, 0, 0, 0, 0, 0, 0, 0] }, {}]);
+  assert.equal(flows.days, 2);
+  assert.deepEqual(flows.links.find((l) => l.from === "Solar" && l.to === "Home"), { from: "Solar", to: "Home", kwh: 2 });
+  assert.ok(!flows.links.some((l) => l.to === "Sold"));
+});
+
+test("costs: the totals are the present Costs page's own sums", () => {
+  const { waterfallSteps } = require("../ha-powerengine-card.js");
+  const day = { date: "2026-10-01", done: true, none: 6, solar: 4, tariff: 3, actual_adj: 1.5, carry: 0, events_metered: 0, axle_income: 0 };
+  const t = money.peTotals([day, day], { tariff: "My tariff" }, waterfallSteps);
+  assert.deepEqual([t.none, t.paid, t.saved], [12, 3, 9]);
+  assert.deepEqual(t.parts, [{ label: "Solar", value: 4 }, { label: "My tariff", value: 2 }, { label: "PowerEngine", value: 3 }]);
 });

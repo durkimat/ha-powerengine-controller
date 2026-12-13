@@ -40,7 +40,9 @@ def test_every_card_of_the_old_dashboard_is_still_there():
     ignore = ("heading", "custom:powerengine-demo-card", "custom:powerengine-section-card")
 
     def things(doc):
-        return {yaml.safe_dump(c, sort_keys=True) for c in _walk(doc["views"]) if c.get("type") not in ignore}
+        # a settings page is the config card with `show`: the same card
+        return {yaml.safe_dump({k: v for k, v in c.items() if k != "show"}, sort_keys=True)
+                for c in _walk(doc["views"]) if c.get("type") not in ignore}
 
     missing = things(yaml.safe_load(_old())) - things(_new())
     assert not missing, sorted(missing)[:3]
@@ -61,6 +63,26 @@ def test_menu_rows_are_named_and_never_empty():
             names = [r["name"] for r in card["rows"]]
             assert names == list(dict.fromkeys(names)), names
             assert all(r["cards"] for r in card["rows"])
+
+
+def test_the_redrawn_cards_are_on_their_pages():
+    now, costs, settings, _ = _new()["views"]
+    types = [c["type"] for c in _walk(now)]
+    assert "custom:powerengine-today-card" in types
+    assert costs["sections"][0]["cards"][1]["type"] == "custom:powerengine-money-card"
+    shown = [c["show"] for c in _walk(settings) if c["type"] == "custom:powerengine-config-card"]
+    assert shown == ["equipment", "tariff", "engine", "tools"]
+
+
+def test_no_page_slides_on_for_a_single_short_card():
+    """A row is for a page with several things on it; settings pages are one long form each."""
+    for view in _new()["views"]:
+        for card in _walk(view):
+            if card["type"] != "custom:powerengine-menu-card":
+                continue
+            for row in card["rows"]:
+                only = row["cards"][0] if len(row["cards"]) == 1 else None
+                assert only is None or only["type"] == "custom:powerengine-config-card", row["name"]
 
 
 def test_written_beside_the_old_one_only_while_wanted(tmp_path):

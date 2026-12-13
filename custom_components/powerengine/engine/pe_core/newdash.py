@@ -1,7 +1,9 @@
 """The new dashboard (docs/plans/new-dashboard.md), made from the one in use.
 
 It is built from the rendered old dashboard rather than kept as a second YAML file, so the two can't drift apart while
-the new one is being built: each card is moved to its new page unchanged, except those a later stage has redrawn.
+both exist: each card is moved to its new page unchanged, and the redrawn ones (the picture, today's chart and Costs)
+are added. A row that slides on a page of its own is only for a page with several things on it: a single card is shown
+where it is, folded if it is long.
 """
 
 from __future__ import annotations
@@ -10,13 +12,20 @@ import yaml
 
 MENU = "custom:powerengine-menu-card"
 NOW = "custom:powerengine-now-card"
+TODAY = "custom:powerengine-today-card"
+MONEY = "custom:powerengine-money-card"
+CONFIG = "custom:powerengine-config-card"
+FOLD = "custom:powerengine-section-card"
 DEMO = "custom:powerengine-demo-card"
 FULL = {"columns": "full"}
-# Monitoring cards that live behind a row on Now, not on its front
 _MODE = ("custom:powerengine-toggle-card", "custom:powerengine-override-card")
-# Status tiles that are always there on the old page. The others appear only while they have something to say.
-_DETAIL = ("sensor.pe_state_status", "sensor.pe_state_control_method", "sensor.pe_diag_writes_today",
-           "sensor.pe_cost_saved_today")
+# Status tiles that belong with the inverter rather than on the front page
+_INVERTER = ("sensor.pe_state_control_method", "sensor.pe_diag_writes_today")
+# The config card's groups, each a settings page (the card's `show` option)
+SETTINGS_PAGES = (("equipment", "Your equipment", "mdi:home-battery-outline"),
+                  ("tariff", "Tariff and events", "mdi:cash-clock"),
+                  ("engine", "Engine", "mdi:engine-outline"),
+                  ("tools", "Tools and messages", "mdi:bell-cog-outline"))
 
 
 def _cards(view: dict) -> list[list[dict]]:
@@ -38,6 +47,15 @@ def _title(cards: list[dict], fallback: str) -> str:
     return fallback
 
 
+# Diagnostics rows by the start of their name (anything else gets the first)
+_HEALTH_ICONS = (("", "mdi:stethoscope"), ("Inverter", "mdi:pencil-outline"), ("Battery", "mdi:battery-heart-variant"),
+                 ("Learned", "mdi:school-outline"), ("Plan vs", "mdi:compare-horizontal"))
+
+
+def _health_icon(name: str) -> str:
+    return [icon for start, icon in _HEALTH_ICONS if name.startswith(start)][-1]
+
+
 def _health_name(cards: list[dict]) -> str:
     log = any(c.get("type") == "custom:powerengine-log-card" for c in cards)
     name = _title(cards, "Log" if log else "Overview")
@@ -56,11 +74,21 @@ def _menu(rows: list[dict], title: str = "") -> dict:
     return card
 
 
+def _inner(cards: list[dict]) -> list[dict]:
+    """A page that would hold one folding section shows its cards instead: the page is already the thing that opens."""
+    if len(cards) == 1 and cards[0].get("type") == FOLD:
+        return cards[0]["cards"]
+    return cards
+
+
 def _row(name: str, icon: str, cards: list[dict]) -> dict:
-    # a page that would hold one folding section shows its cards instead: the page is already the thing that opens
-    if len(cards) == 1 and cards[0].get("type") == "custom:powerengine-section-card":
-        cards = cards[0]["cards"]
-    return {"name": name, "icon": icon, "cards": cards}
+    return {"name": name, "icon": icon, "cards": _inner(cards)}
+
+
+def _fold(title: str, cards: list[dict]) -> list[dict]:
+    """Shown where it is, closed until tapped; nothing if there is nothing to show."""
+    cards = _inner(cards)
+    return [{"type": FOLD, "title": title, "cards": cards, "boxed": True, "grid_options": FULL}] if cards else []
 
 
 def _picture(flow: dict | None) -> dict:
@@ -73,55 +101,76 @@ def _picture(flow: dict | None) -> dict:
 def build(views: list[dict]) -> list[dict]:
     """The four new pages from the old dashboard's views."""
     by = {v.get("path"): v for v in views}
-    groups = _cards(by.get("monitoring", {}))
-    everything = [c for g in groups for c in g]
-    flow = next((c for c in everything if c.get("type") == "custom:powerengine-flow-card"), None)
 
-    alerts, mode, detail, activity, old = [], [], [], [], []
+    def flat(path: str) -> list[dict]:
+        return [c for g in _cards(by.get(path, {})) for c in g]
+
+    groups = _cards(by.get("monitoring", {}))
+    flow = next((c for g in groups for c in g if c.get("type") == "custom:powerengine-flow-card"), None)
+
+    alerts, mode, inverter, activity, old = [], [], [], [], []
     for cards in groups:
         head = _title(cards, "")
         for card in cards:
-            kind = card.get("type")
-            if kind in _MODE:
+            if card.get("type") in _MODE:
                 mode.append(card)
             elif head == "Activity":
                 activity.append(card)
             elif head in ("Now", "Energy flow"):
                 old.append(card)
-            elif kind == "tile" and card.get("entity") in _DETAIL:
-                detail.append(card)
+            elif card.get("type") == "tile" and card.get("entity") in _INVERTER:
+                inverter.append(card)
             else:
                 alerts.append(card)
-    now = [_picture(flow)] + alerts + [_menu([
-        _row("Mode and manual control", "mdi:tune", mode),
-        _row("Today's decisions", "mdi:history", activity),
-        _row("Status", "mdi:information-outline", detail),
-        _row("Gauges and energy flow", "mdi:gauge", old),
+    now = ([_picture(flow)] + mode + alerts + [{"type": TODAY, "grid_options": FULL}]
+           + _fold("Today's decisions", [c for c in activity if c.get("type") != "heading"])
+           + [_menu([_row("Gauges and energy flow", "mdi:gauge", old)])])
+
+    # the redrawn Costs card first; the figures it was drawn from, in full, behind one row
+    top, *rest = _cards(by.get("costs", {})) or [[]]
+    compare, events, reference, figures = [], [], [], list(top)
+    for cards in rest:
+        name = _title(cards, "")
+        if name.startswith("Engines compared"):
+            compare += cards
+        elif name.startswith("Special events"):
+            events += cards
+        elif name.startswith("Reference"):
+            reference += cards
+        else:
+            figures += cards
+    costs = [{"type": MONEY, "grid_options": FULL}, _menu([
+        _row("Detailed figures", "mdi:table", figures),
+        _row("Special events", "mdi:calendar-star", events),
+        _row("How the numbers are worked out", "mdi:help-circle-outline", reference),
     ])]
 
-    top, *rest = _cards(by.get("costs", {})) or [[]]
-    costs = top + [_menu([_row(_title(cards, "This period"), "mdi:cash", cards) for cards in rest])]
-
-    settings = [c for g in _cards(by.get("config", {})) for c in g]
-    names = {"custom:powerengine-update-card": ("Updates", "mdi:update"),
-             "custom:powerengine-setup-card": ("Setup checklist", "mdi:clipboard-check-outline"),
-             "custom:powerengine-system-card": ("Your system", "mdi:home-battery-outline"),
-             "custom:powerengine-config-card": ("Settings", "mdi:cog-outline")}
-    rows = [_row(*names.get(c.get("type"), ("More", "mdi:dots-horizontal")), [c]) for c in settings]
-
-    def flat(path: str) -> list[dict]:
-        return [c for g in _cards(by.get(path, {})) for c in g]
+    settings: list[dict] = []
+    for card in flat("config"):
+        kind = card.get("type")
+        if kind == CONFIG:
+            settings.append(_menu([_row(name, icon, [{**card, "show": key}]) for key, name, icon in SETTINGS_PAGES]))
+        elif kind == "custom:powerengine-system-card":
+            settings += _fold("Your system", [card])
+        else:
+            settings.append(card)       # updates and the setup checklist: short, and only there when they have news
 
     plans = [_row("Engine v1", "mdi:chart-line", flat("plan")),
              _row("Engine v2", "mdi:chart-timeline-variant", flat("engine-v2"))]
-    health = [_row(_health_name(cards), "mdi:stethoscope", cards) for cards in _cards(by.get("health", {}))]
+    pages, folded = [], []
+    for cards in _cards(by.get("health", {})):
+        name = _health_name(cards)
+        if len(cards) == 1:
+            folded += _fold(name, cards)
+        else:
+            pages.append(_row(name, _health_icon(name), cards + (inverter if name.startswith("Inverter") else [])))
     tools = [_row("Simulator", "mdi:scale-balance", flat("simulator")), _row("Tests", "mdi:test-tube", flat("tests"))]
-    diagnostics = [_menu(plans, "The plan"), _menu(health, "Health"), _menu(tools, "Tools")]
-    diagnostics = [m for m in diagnostics if m["rows"]]
+    menus = [_menu(plans, "The plan"), _menu(pages, "Health"), _menu(tools, "Tools")]
+    diagnostics = [m for m in menus if m["rows"]] + _fold("Engines compared, same day", compare) + folded
     return [
         _page("Now", "now", "mdi:home-lightning-bolt", now),
         _page("Costs", "costs", "mdi:cash-multiple", costs),
-        _page("Settings", "settings", "mdi:cog", [_menu(rows)]),
+        _page("Settings", "settings", "mdi:cog", settings),
         _page("Diagnostics", "diagnostics", "mdi:stethoscope", diagnostics),
     ]
 

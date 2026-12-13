@@ -272,7 +272,7 @@ def test_cost_waterfall_entity_only_with_scenario_params(tmp_path):
     assert periods["today"]["days"] == 0                     # the newest day is finished: nothing "so far"
     assert attrs["names"] == {"tariff": "EDF tariff", "event": "Axle"}
     assert attrs["daily"][-1]["done"] is True
-    assert set(attrs["daily"][-1]) == {"date", "done", "none", "solar", "tariff", "actual_adj", "carry",
+    assert set(attrs["daily"][-1]) == {"date", "done", "fl", "none", "solar", "tariff", "actual_adj", "carry",
                                        "events_metered", "axle_income", "self_use_adj", "bin", "bout"}
     for p in periods.values():
         assert p["steps"][0]["label"] == "No solar or battery"
