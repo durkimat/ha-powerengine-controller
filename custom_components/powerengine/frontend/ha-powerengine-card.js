@@ -7,7 +7,7 @@
  * an HA event; the app validates, writes config.yaml (with a backup) and
  * reports the result.
  */
-const CARD_VERSION = "0.9.263";
+const CARD_VERSION = "0.9.264";
 const VERSION_SENSOR = "sensor.pe_diag_version";
 const MODE_SENSOR = "sensor.pe_state_operation_mode";
 const CATALOGUE_SENSOR = "sensor.pe_map_catalogue";
@@ -11045,6 +11045,8 @@ const PE_ACTS = {
   self_use: ["Self-use", "#2f9e44"], hold: ["Holding", "#8a8f98"], grid_charge: ["Charging from the grid", "#5b50d6"],
   export: ["Selling", "#d5542c"], force_discharge: ["Discharging", "#a8329c"], mixed: ["Changed", "#b0b4bb"],
 };
+// the price keeps its two colours, drawn see-through wherever it sits behind the battery
+const PE_PRICE = { cheap: "#2f9e44", dear: "#e0962a" };
 const PE_TODAY_KEY = "powerengine-today-view";
 
 const peHalfHour = (i) => `${String(Math.floor(i / 2) % 24).padStart(2, "0")}:${i % 2 ? "30" : "00"}`;
@@ -11092,24 +11094,72 @@ const peCheap = (rows) => {
   return { min, max, cheap: (p) => max > min * 1.25 && p <= min + (max - min) * 0.25 };
 };
 
+/** What is read off the chart at one half-hour: [{key, text, colour}], only what there is something to say about. Pure. */
+function peReadings(r, at, now, cheap, money, exportPence) {
+  const out = [], on = (v) => v !== null && Math.abs(v) >= 0.08;
+  const add = (key, text, colour) => out.push({ key, text, colour });
+  if (r.soc !== null) add("battery", `battery ${Math.round(r.soc)}%`, PE_COLOURS.battery);
+  if (r.price !== null) add("price", `price ${Math.round(r.price * 100) / 100}p`, cheap(r.price) ? PE_PRICE.cheap : PE_PRICE.dear);
+  if (on(r.solar)) add("solar", `sun ${peKw(r.solar)}`, PE_COLOURS.solar);
+  if (on(r.house)) add("house", `home ${peKw(r.house)}`, PE_COLOURS.home);
+  if (on(r.grid)) {
+    const buying = r.grid > 0, p = Math.abs(r.grid / 2) * ((buying ? r.price : exportPence) || 0);
+    add("grid", money ? `${buying ? "paid" : "earned"} ${peFix(p)}p` : `${buying ? "buying" : "selling"} ${peKw(r.grid)}`,
+      buying ? PE_COLOURS.bought : PE_COLOURS.sold);
+  }
+  if (at <= now && on(r.car)) add("car", `car ${peKw(r.car)}`, PE_COLOURS.car);
+  return out;
+}
+
+/** Where to put labels wanted at `ys` so that none overlap: at least `gap` apart and inside min..max, in the order asked for. Pure. */
+function peSpread(ys, gap, min, max) {
+  const order = ys.map((y, i) => i).sort((a, b) => ys[a] - ys[b]);
+  const out = new Array(ys.length);
+  let last = -Infinity;
+  order.forEach((i) => { out[i] = Math.max(ys[i], min, last + gap); last = out[i]; });
+  let limit = max;
+  for (let n = order.length - 1; n >= 0; n--) { const i = order[n]; out[i] = Math.min(out[i], limit); limit = out[i] - gap; }
+  return out;
+}
+
+/** A dot where the cursor meets each line, each with its label beside it. `items`: {x, y, text, colour}; `box`: {left, right, top, bottom, and
+ *  `centre`: the x to keep labels turned away from, so the dial's middle stays readable}. */
+function peCallouts(items, box) {
+  if (!items.length) return "";
+  // on the dial a near-level cursor puts every dot at one height: the labels then go under the line, so none covers a dot
+  const level = box.centre !== undefined && Math.max(...items.map((t) => t.y)) - Math.min(...items.map((t) => t.y)) < 30;
+  const ys = peSpread(items.map((t) => t.y + (level ? 16 : 0)), 15, box.top, box.bottom);
+  let lines = "", tags = "";
+  items.forEach((t, k) => {
+    const w = t.text.length * 5.3 + 10, ty = ys[k];
+    const fitsLeft = t.x - 10 - w >= box.left, fitsRight = t.x + 10 + w <= box.right;
+    const left = box.centre !== undefined && t.x < box.centre - 2 ? fitsLeft : !fitsRight && fitsLeft, bx = left ? t.x - 10 - w : t.x + 10;
+    lines += `<line x1="${peFix(t.x)}" y1="${peFix(t.y)}" x2="${peFix(left ? bx + w : bx)}" y2="${peFix(ty)}" stroke="${t.colour}"/><circle cx="${peFix(t.x)}" cy="${peFix(t.y)}" r="3" fill="${t.colour}" class="dot"/>`;
+    tags += `<rect x="${peFix(bx)}" y="${peFix(ty - 7)}" width="${peFix(w)}" height="14" rx="4" class="tag" stroke="${t.colour}"/><text x="${peFix(bx + 5)}" y="${peFix(ty + 3.5)}" class="val">${t.text}</text>`;
+  });
+  return `<g style="pointer-events:none">${lines}${tags}</g>`;
+}
+
+/** The import price as see-through bars behind the battery line, on the same scale: 1p is 1%. */
+const pePrice = (v) => Math.max(0, Math.min(100, v));
+
 function peTimeline(rows, now, probe) {
   const n = rows.length, X = (i) => 8 + ((i + 0.5) / n) * 316, w = 316 / n;
-  const ySoc = (v) => 140 - v * 0.82;
+  const ySoc = (v) => 140 - v;
   const top = Math.max(2, ...rows.map((r) => Math.max(r.solar || 0, r.house || 0, Math.abs(r.grid || 0))));
   const yP = (v) => 222 - (Math.max(-top * 0.5, Math.min(top, v)) / top) * 58;
-  const price = peCheap(rows);
+  const price = peCheap(rows), at = probe === null ? now : probe;
   let out = "";
   const lab = (x, y, t, anchor = "start") => `<text x="${x}" y="${y}" text-anchor="${anchor}" class="lab">${t}</text>`;
-  out += lab(8, 10, "Price per unit");
-  if (price.max !== null) out += lab(360, 24, `${Math.round(price.max)}p`, "end") + lab(360, 40, `${Math.round(price.min)}p`, "end");
+  out += lab(8, 33, "Battery · price (1p = 1%)");
   for (const r of rows) {
     if (r.price === null) continue;
-    const h = 5 + (r.price / (price.max || 1)) * 19;
-    out += `<rect x="${peFix(8 + r.i * w)}" y="${peFix(40 - h)}" width="${peFix(w - 0.6)}" height="${peFix(h)}" rx="1" fill="${price.cheap(r.price) ? "#2f9e44" : "#e0962a"}" opacity="${r.i > now ? 0.5 : 1}"/>`;
+    const h = pePrice(r.price);
+    out += `<rect x="${peFix(8 + r.i * w)}" y="${peFix(ySoc(h))}" width="${peFix(w - 0.6)}" height="${peFix(h)}" rx="1" fill="${price.cheap(r.price) ? PE_PRICE.cheap : PE_PRICE.dear}" opacity="${r.i > now ? 0.2 : 0.36}"/>`;
   }
-  out += lab(8, 54, "Battery");
   for (const v of [0, 50, 100]) out += `<line x1="8" x2="324" y1="${ySoc(v)}" y2="${ySoc(v)}" class="grid"/>` + lab(360, ySoc(v) + 4, `${v}%`, "end");
   const past = peLine(rows, "soc", 0, now, X, ySoc), ahead = peLine(rows, "soc", now, n - 1, X, ySoc);
+  out += `<path d="${past}${ahead}" class="halo"/>`;
   out += `<path d="${past}" fill="none" stroke="${PE_COLOURS.battery}" stroke-width="3" stroke-linejoin="round"/>`;
   out += `<path d="${ahead}" fill="none" stroke="${PE_COLOURS.battery}" stroke-width="2" stroke-dasharray="4 4"/>`;
   out += lab(8, 156, "Power") + `<line x1="8" x2="324" y1="${yP(0)}" y2="${yP(0)}" class="grid"/>` + lab(360, yP(top) + 8, `${Math.ceil(top)} kW`, "end") + lab(360, yP(0) + 4, "0", "end");
@@ -11124,46 +11174,79 @@ function peTimeline(rows, now, probe) {
     const act = PE_ACTS[r.act];
     if (act) out += `<rect x="${peFix(8 + r.i * w)}" y="258" width="${peFix(w + 0.3)}" height="8" fill="${act[1]}" opacity="${r.i > now ? 0.45 : 1}"/>`;
   }
-  out += `<line x1="${X(now)}" x2="${X(now)}" y1="14" y2="268" class="now"/>`;
-  if (probe !== null) out += `<line x1="${X(probe)}" x2="${X(probe)}" y1="14" y2="268" class="probe"/>`;
-  for (const h of [0, 6, 12, 18, 24]) out += lab(8 + (h / 24) * 316, 279, String(h).padStart(2, "0"), "middle");
+  out += lab(8, 279, "00", "middle");
+  for (const h of [6, 12, 18, 24]) out += lab(8 + (h / 24) * 316, 279, String(h).padStart(2, "0"), "middle");
+  out += `<line x1="${X(now)}" x2="${X(now)}" y1="18" y2="268" class="now"/>`;
+  if (at !== now) out += `<line x1="${X(at)}" x2="${X(at)}" y1="18" y2="268" class="probe"/>`;
+  const r = rows[at];
+  const ys = { battery: ySoc(r.soc), price: ySoc(pePrice(r.price)), solar: yP(r.solar), house: yP(r.house), grid: yP(r.grid), car: yP(r.car) };
+  out += peCallouts(peReadings(r, at, now, price.cheap, false, 0).map((t) => ({ ...t, x: X(at), y: ys[t.key] })), { left: 2, right: 358, top: 25, bottom: 250 });
+  const act = PE_ACTS[r.act];
+  const when = `${peHalfHour(at)}${at > now ? " · planned" : ""}${act ? ` · ${act[0]}` : ""}`, tw = when.length * 5.5 + 14;
+  const tx = Math.max(2, Math.min(358 - tw, X(at) - tw / 2));
+  out += `<rect x="${peFix(tx)}" y="2" width="${peFix(tw)}" height="16" rx="5" class="when"/><text x="${peFix(tx + tw / 2)}" y="13.5" text-anchor="middle" class="whent">${when}</text>`;
   return `<svg class="tl" viewBox="0 0 360 283" style="touch-action:pan-y">${out}</svg>`;
 }
 
 /** The dial: each ring is a base line with bars standing out from it or hanging in. */
 function peClock(rows, now, probe, dial, exportPence) {
   const C = 180, n = rows.length, ang = (i) => (i / n) * 2 * Math.PI - Math.PI / 2;
-  const pt = (i, r) => [C + Math.cos(ang(i)) * r, C + Math.sin(ang(i)) * r].map((v) => v.toFixed(2)).join(" ");
+  const xy = (i, r) => [C + Math.cos(ang(i)) * r, C + Math.sin(ang(i)) * r];
+  const pt = (i, r) => xy(i, r).map((v) => v.toFixed(2)).join(" ");
   const seg = (a, b, r1, r2) => `M${pt(a, r2)}A${r2} ${r2} 0 0 1 ${pt(b, r2)}L${pt(b, r1)}A${r1} ${r1} 0 0 0 ${pt(a, r1)}Z`;
-  const at = probe === null ? now : probe, money = dial === "Money", HR = 112, GR = 62;
+  const at = probe === null ? now : probe, money = dial === "Money", BR = 130, HR = 99, GR = 50;
+  const rSoc = (v) => BR + v * 0.38;
   const price = peCheap(rows);
-  let out = `<path d="${seg(at, at + 1, 40, 166)}" class="pick"/>`;
-  for (const r of [HR + 17.5, HR + 35, GR + 14, GR + 28]) out += `<circle cx="${C}" cy="${C}" r="${r}" class="ring"/>`;
+  const sunLen = (v) => Math.min(5, v || 0) * 5.2;
+  const gridLen = (r) => {
+    const paid = r.grid > 0 ? (r.grid / 2) * (r.price || 0) : (r.grid / 2) * (exportPence || 0);
+    return money ? Math.max(-14, Math.min(20, paid * 0.32)) : Math.max(-14, Math.min(20, r.grid * 2.6));
+  };
+  const gridEnd = (r) => { const len = gridLen(r); return len > 0 ? GR + 2.5 + len : GR - 2.5 + len; };
+  let out = `<path d="${seg(at, at + 1, 36, 168)}" class="pick"/>`;
+  for (const r of [BR, rSoc(50), HR + 13, HR + 26, HR, GR + 10, GR + 20]) out += `<circle cx="${C}" cy="${C}" r="${r}" class="ring"/>`;
   const bar = (i, base, len, colour) => (Math.abs(len) < 0.6 ? "" :
     `<path d="${seg(i + 0.08, i + 0.92, Math.min(base, base + len), Math.max(base, base + len))}" fill="${colour}" opacity="${i > now ? 0.3 : i === at ? 1 : 0.85}"/>`);
   for (const r of rows) {
-    out += bar(r.i, HR + 2.5, Math.min(5, r.solar || 0) * 7, PE_COLOURS.solar) + bar(r.i, HR - 2.5, -Math.min(5, r.house || 0) * 7, PE_COLOURS.home);
-    if (r.grid !== null) {
-      const paid = r.grid > 0 ? (r.grid / 2) * (r.price || 0) : (r.grid / 2) * (exportPence || 0);
-      const len = money ? Math.max(-42, Math.min(42, paid * 0.66)) : Math.max(-20, Math.min(42, r.grid * 4));
-      out += bar(r.i, len > 0 ? GR + 2.5 : GR - 2.5, len, len > 0 ? PE_COLOURS.bought : PE_COLOURS.sold);
+    out += bar(r.i, HR + 2, sunLen(r.solar), PE_COLOURS.solar) + bar(r.i, HR - 2, -sunLen(r.house), PE_COLOURS.home);
+    if (r.grid !== null) { const len = gridLen(r); out += bar(r.i, len > 0 ? GR + 2.5 : GR - 2.5, len, len > 0 ? PE_COLOURS.bought : PE_COLOURS.sold); }
+    if (r.price !== null && pePrice(r.price) > 0) {
+      out += `<path d="${seg(r.i + 0.04, r.i + 0.96, BR, rSoc(pePrice(r.price)))}" fill="${price.cheap(r.price) ? PE_PRICE.cheap : PE_PRICE.dear}" opacity="${r.i > now ? 0.2 : 0.36}"/>`;
     }
-    if (r.price !== null) out += `<path d="${seg(r.i, r.i + 1.02, HR - 2, HR + 2)}" fill="${price.cheap(r.price) ? "#2f9e44" : "#e0962a"}"/>`;
     const act = PE_ACTS[r.act];
     out += `<path d="${seg(r.i, r.i + 1.02, GR - 2, GR + 2)}" fill="${act ? act[1] : "#8886"}" opacity="${r.i > now ? 0.45 : 1}"/>`;
-    if ((r.car || 0) > 0.1) out += `<path d="${seg(r.i, r.i + 1.02, 149, 152)}" fill="${PE_COLOURS.car}"/>`;
-    if (r.soc !== null) out += `<path d="${seg(r.i, r.i + 1.02, 154, 154 + Math.max(1, r.soc * 0.14))}" fill="${PE_COLOURS.battery}" opacity="${r.i > now ? 0.3 : 1}"/>`;
+    if ((r.car || 0) > 0.1) out += `<path d="${seg(r.i, r.i + 1.02, BR - 4, BR - 1)}" fill="${PE_COLOURS.car}"/>`;
   }
+  const line = (from, to) => {
+    let d = "", pen = false;
+    for (const r of rows) {
+      if (r.i < from || r.i > to) continue;
+      if (r.soc === null) { pen = false; continue; }
+      d += `${pen ? "L" : "M"}${pt(r.i + 0.5, rSoc(r.soc))}`;
+      pen = true;
+    }
+    return d;
+  };
+  out += `<path d="${line(0, now)}${line(now, n - 1)}" class="halo"/>`;
+  out += `<path d="${line(0, now)}" fill="none" stroke="${PE_COLOURS.battery}" stroke-width="3" stroke-linejoin="round"/>`;
+  out += `<path d="${line(now, n - 1)}" fill="none" stroke="${PE_COLOURS.battery}" stroke-width="2" stroke-dasharray="4 4"/>`;
   out += `<circle cx="${C}" cy="${C}" r="168" class="ring solid"/>`;
   for (const h of [0, 3, 6, 9, 12, 15, 18, 21]) {
-    const [x, y] = pt((h / 24) * n, 177).split(" ");
-    out += `<text x="${x}" y="${+y + 4}" text-anchor="middle" class="lab">${String(h).padStart(2, "0")}</text>`;
+    const [x, y] = xy((h / 24) * n, 177);
+    out += `<text x="${x.toFixed(2)}" y="${(y + 4).toFixed(2)}" text-anchor="middle" class="lab">${String(h).padStart(2, "0")}</text>`;
   }
-  out += `<line x1="${pt(now + 0.5, 40).split(" ")[0]}" y1="${pt(now + 0.5, 40).split(" ")[1]}" x2="${pt(now + 0.5, 168).split(" ")[0]}" y2="${pt(now + 0.5, 168).split(" ")[1]}" class="now"/>`;
+  const [x1, y1] = xy(now + 0.5, 36), [x2, y2] = xy(now + 0.5, 168);
+  out += `<line x1="${peFix(x1)}" y1="${peFix(y1)}" x2="${peFix(x2)}" y2="${peFix(y2)}" class="now"/>`;
   const spent = peSpent(rows, at, exportPence), row = rows[at];
   const big = money ? `${spent < -0.005 ? "+" : ""}£${Math.abs(spent).toFixed(2)}` : row.soc === null ? "?" : `${Math.round(row.soc)}%`;
-  out += `<text x="${C}" y="${C - 15}" text-anchor="middle" class="lab">${peHalfHour(at)}</text><text x="${C}" y="${C + 8}" text-anchor="middle" class="big">${big}</text>
-    <text x="${C}" y="${C + 22}" text-anchor="middle" class="lab">${money ? (spent < 0 ? "earned" : "spent") + (at >= now ? " by then" : " so far") : "battery"}</text>`;
+  const under = money ? (spent < 0 ? "earned" : "spent") : at > now ? "planned" : "battery";
+  out += `<text x="${C}" y="${C - 11}" text-anchor="middle" class="lab">${peHalfHour(at)}</text><text x="${C}" y="${C + 7}" text-anchor="middle" class="big">${big}</text>
+    <text x="${C}" y="${C + 19}" text-anchor="middle" class="lab">${under}</text>`;
+  const radii = { battery: rSoc(row.soc), price: rSoc(pePrice(row.price)), solar: HR + 2 + sunLen(row.solar), house: HR - 2 - sunLen(row.house), grid: gridEnd(row), car: BR - 2.5 };
+  const items = peReadings(row, at, now, price.cheap, money, exportPence).map((t) => ({ ...t, r: radii[t.key] }));
+  const act = PE_ACTS[row.act];
+  if (act) items.push({ key: "act", text: row.act === "grid_charge" ? "Charging" : act[0], colour: act[1], r: GR });
+  out += peCallouts(items.map((t) => { const [x, y] = xy(at + 0.5, t.r); return { ...t, x, y }; }), { left: -4, right: 364, top: 2, bottom: 358, centre: C });
   return `<svg class="ck" viewBox="-6 -8 372 376" style="touch-action:none">${out}</svg>`;
 }
 
@@ -11175,16 +11258,17 @@ const PE_TODAY_CSS = `
   .seg { display: inline-flex; border: 1px solid var(--divider-color); border-radius: 999px; overflow: hidden; }
   .seg button { border: 0; background: none; color: var(--secondary-text-color); font: inherit; font-size: 13px; padding: 7px 14px; cursor: pointer; }
   .seg button[aria-pressed="true"] { background: var(--primary-color); color: var(--text-primary-color, #fff); }
-  .ro strong { font-size: 13px; }
-  .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 6px 0 8px; }
-  .tiles div { border-radius: 10px; padding: 5px 8px; background: rgba(127,127,127,.12); min-width: 0; }
-  .tiles i, .keys i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; }
-  .tiles small { font-size: 11px; color: var(--secondary-text-color); }
-  .tiles b { display: block; font-size: 15px; white-space: nowrap; }
+  .keys i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; }
+  .val { font-size: 10px; font-weight: 600; fill: var(--primary-text-color); }
+  .tag { fill: var(--card-background-color, #fff); fill-opacity: .94; }
+  .dot { stroke: var(--card-background-color, #fff); }
+  .when { fill: var(--primary-text-color); }
+  .whent { font-size: 10px; font-weight: 600; fill: var(--card-background-color, #fff); }
+  .halo { fill: none; stroke: var(--card-background-color, #fff); stroke-width: 5; stroke-opacity: .7; stroke-linejoin: round; }
   svg { width: 100%; height: auto; display: block; margin: 0 auto; }
-  svg.ck { max-width: max(360px, calc(100vh - 260px)); }
+  svg.ck { max-width: max(360px, calc(100vh - 200px)); }
   .lab { font-size: 10px; fill: var(--secondary-text-color); }
-  .big { font-size: 23px; font-weight: 700; fill: var(--primary-text-color); }
+  .big { font-size: 19px; font-weight: 700; fill: var(--primary-text-color); }
   .grid { stroke: var(--divider-color); }
   .ring { fill: none; stroke: var(--divider-color); stroke-dasharray: 2 4; }
   .ring.solid { stroke-dasharray: none; }
@@ -11206,7 +11290,7 @@ class PowerEngineTodayCard extends (typeof HTMLElement !== "undefined" ? HTMLEle
     let view = null;
     try { view = window.localStorage.getItem(PE_TODAY_KEY); } catch (e) { /* private mode */ }
     this._view = view === "Clock" ? "Clock" : "Timeline";
-    this.shadowRoot.innerHTML = `<style>${PE_TODAY_CSS}</style><ha-card><div class="top"><b>Today</b><span class="seg views"></span></div><div class="ro"></div><div class="chart"></div><div class="keys"></div></ha-card>`;
+    this.shadowRoot.innerHTML = `<style>${PE_TODAY_CSS}</style><ha-card><div class="top"><b>Today</b><span class="seg views"></span></div><div class="chart"></div><div class="keys"></div></ha-card>`;
     const seg = this.shadowRoot.querySelector(".views");
     for (const v of ["Timeline", "Clock"]) {
       const b = document.createElement("button");
@@ -11250,26 +11334,19 @@ class PowerEngineTodayCard extends (typeof HTMLElement !== "undefined" ? HTMLEle
     const root = this.shadowRoot, rows = this._rows;
     if (!root) return;
     root.querySelectorAll(".views button").forEach((b) => b.setAttribute("aria-pressed", String(b.textContent === this._view)));
-    const chart = root.querySelector(".chart"), ro = root.querySelector(".ro"), keys = root.querySelector(".keys");
-    if (!rows) { ro.textContent = ""; keys.textContent = ""; chart.innerHTML = `<div class="note">Nothing to show yet.</div>`; return; }
-    const now = Math.min(this._now, rows.length - 1), at = this._probe === null ? now : Math.min(this._probe, rows.length - 1), r = rows[at];
-    const tile = (label, value, colour) => `<div><i style="background:${colour}"></i><small>${label}</small><b>${value}</b></div>`;
-    const act = PE_ACTS[r.act];
-    ro.innerHTML = `<strong>${peHalfHour(at)}${at > now ? " · planned" : ""}${act ? ` · ${act[0]}` : ""}</strong><div class="tiles">`
-      + tile("Battery", r.soc === null ? "?" : `${Math.round(r.soc)}%`, PE_COLOURS.battery)
-      + tile("Price", r.price === null ? "?" : `${Math.round(r.price * 100) / 100}p`, "#e0962a")
-      + tile("Sun", peKw(r.solar), PE_COLOURS.solar) + tile("Home", peKw(r.house), PE_COLOURS.home)
-      + tile(r.grid !== null && r.grid < 0 ? "Selling" : "Buying", peKw(r.grid), r.grid !== null && r.grid < 0 ? PE_COLOURS.sold : PE_COLOURS.bought)
-      + tile("Car", at > now || r.car === null ? "–" : peKw(r.car), PE_COLOURS.car) + "</div>";
+    const chart = root.querySelector(".chart"), keys = root.querySelector(".keys");
+    if (!rows) { keys.textContent = ""; chart.innerHTML = `<div class="note">Nothing to show yet.</div>`; return; }
+    const now = Math.min(this._now, rows.length - 1), at = this._probe === null ? now : Math.min(this._probe, rows.length - 1);
     if (this._view === "Clock") {
       chart.innerHTML = `<div class="mini"><span class="seg">${["Power", "Money"].map((d) => `<button data-dial="${d}" aria-pressed="${d === this._dial}">${d}</button>`).join("")}</span></div>`
         + peClock(rows, now, this._probe === null ? null : at, this._dial, this._export)
-        + `<div class="note">Edge: battery · outer ring: sun out, house in · inner ring: ${this._dial === "Money" ? "paid out, earned in" : "bought out, sold in"}</div>`;
+        + `<div class="note">Outer ring: battery, price behind (1p = 1%) · middle: sun out, home in · inner: ${this._dial === "Money" ? "paid out, earned in" : "bought out, sold in"}</div>`;
       chart.querySelectorAll("[data-dial]").forEach((b) => b.addEventListener("click", () => { this._dial = b.dataset.dial; this._draw(); }));
     } else chart.innerHTML = peTimeline(rows, now, this._probe === null ? null : at);
     const key = (c, l) => `<span><i style="background:${c}"></i>${l}</span>`;
     const acts = [...new Set(rows.map((x) => x.act).filter((a) => PE_ACTS[a]))];
-    keys.innerHTML = key(PE_COLOURS.solar, "Sun") + key(PE_COLOURS.home, "Home") + key(PE_COLOURS.bought, "Bought") + key(PE_COLOURS.sold, "Sold")
+    keys.innerHTML = key(PE_COLOURS.battery, "Battery") + key(`${PE_PRICE.cheap}66`, "Cheap price") + key(`${PE_PRICE.dear}66`, "Dear price") + key(PE_COLOURS.solar, "Sun") + key(PE_COLOURS.home, "Home") + key(PE_COLOURS.bought, "Bought") + key(PE_COLOURS.sold, "Sold")
+      + (rows.some((x) => (x.car || 0) > 0.1) ? key(PE_COLOURS.car, "Car") : "")
       + `<span class="strip">${this._view === "Clock" ? "Inner line" : "Bottom strip"}:</span>` + acts.map((a) => key(PE_ACTS[a][1], PE_ACTS[a][0])).join("");
   }
 }
@@ -11278,7 +11355,7 @@ if (typeof customElements !== "undefined" && !customElements.get("powerengine-to
   customElements.define("powerengine-today-card", PowerEngineTodayCard);
 }
 if (typeof module !== "undefined") {
-  module.exports = { ...module.exports, peTodayRows, peSpent, peLine, peHalfHour };
+  module.exports = { ...module.exports, peTodayRows, peSpent, peLine, peHalfHour, peReadings, peSpread, peTimeline, peClock };
 }
 /* custom:powerengine-money-card: the new dashboard's Costs page. Choose days, months or a year and see what was paid and
  * saved, where the saving came from, and where the energy went. Ranges may cross months. It adds days up exactly as the

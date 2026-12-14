@@ -118,3 +118,27 @@ test("costs: older days and weeks get their energy flows back", () => {
   assert.equal(money.peFlows(rows).days, 8);
   assert.deepEqual(money.peChosen(rows, { from: "2025-06-05" }).rows.map((r) => r.date), ["2025-06-02"]);
 });
+
+test("today: labels are spread so none overlap, and stay on the chart", () => {
+  const out = today.peSpread([100, 101, 102, 250], 15, 20, 250);
+  const sorted = [...out].sort((a, b) => a - b);
+  for (let i = 1; i < sorted.length; i++) assert.ok(sorted[i] - sorted[i - 1] >= 15 - 1e-9);
+  assert.ok(sorted[0] >= 20 && sorted[sorted.length - 1] <= 250);
+});
+
+test("today: the labels say only what there is to say", () => {
+  const row = { i: 0, soc: 64.4, solar: 0, house: 0.4, car: 7, grid: -3, price: 6.99, act: "export" };
+  const keys = today.peReadings(row, 0, 0, () => true, false, 15).map((t) => t.key);
+  assert.deepEqual(keys, ["battery", "price", "house", "grid", "car"]);
+  assert.equal(today.peReadings(row, 0, 0, () => true, true, 15).find((t) => t.key === "grid").text, "earned 22.5p");
+  assert.ok(!today.peReadings(row, 1, 0, () => true, false, 15).some((t) => t.key === "car"), "no car figure for a half-hour still to come");
+});
+
+test("today: price is drawn behind the battery at 1p to 1%, on both views", () => {
+  const rows = today.peTodayRows({ soc: [50, 60], price: [25, 250], solar: [0, 0], house: [0.2, 0.2], car: [0, 0], grid: [0, 0], act: ["hold", "hold"] });
+  const tl = today.peTimeline(rows, 0, null);
+  assert.match(tl, /height="25\.0"/);
+  assert.match(tl, /height="100\.0"/, "a price over 100p stops at the top");
+  assert.match(tl, />price 25p</);
+  assert.match(today.peClock(rows, 0, null, "Power", 15), />price 25p</);
+});
