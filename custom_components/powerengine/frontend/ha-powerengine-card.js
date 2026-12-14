@@ -10051,9 +10051,12 @@ const PE_PAGE_CSS = `
 
 const peWidthClasses = (width) => ({ mid: width >= PE_PAGE_MID, wide: width >= PE_PAGE_WIDE });
 
+/* A section never draws a tile narrower than half (its least width, unless it is upright), whatever it asks for: narrower,
+   its name and state are cut to a letter or two. */
 const peSpan = (config) => {
   const c = config && config.grid_options && config.grid_options.columns;
-  return c === undefined || c === "full" ? 12 : Math.max(1, Math.min(12, Number(c) || 12));
+  const least = config && config.type === "tile" && !config.vertical ? 6 : 1;
+  return c === undefined || c === "full" ? 12 : Math.max(least, Math.min(12, Number(c) || 12));
 };
 
 class PowerEnginePageCard extends (typeof HTMLElement !== "undefined" ? HTMLElement : class {}) {
@@ -10113,6 +10116,8 @@ class PowerEnginePageCard extends (typeof HTMLElement !== "undefined" ? HTMLElem
 
   getCardSize() { return 20; }
 }
+
+if (typeof module !== "undefined" && module.exports) module.exports = { peSpan, peWidthClasses };
 
 if (typeof customElements !== "undefined" && !customElements.get("powerengine-page-card")) {
   customElements.define("powerengine-page-card", PowerEnginePageCard);
