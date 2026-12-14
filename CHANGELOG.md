@@ -2,6 +2,19 @@
 
 Every release lists **Behaviour changes** (anything that changes what PowerEngine does to your system) first.
 
+## 0.9.262 (beta)
+
+### Behaviour changes
+
+No change to planning, control or cost figures. Reload the page after updating.
+
+The new dashboard now uses a wide screen on its Now and Costs pages:
+
+- **Computer:** the picture of the house sits beside today's chart, and is as large as the screen's height allows. Costs
+  shows its charts in two columns.
+- **Tablet on its side:** one wider column, with a larger picture and chart.
+- **Phone:** unchanged.
+
 ## 0.9.261 (beta)
 
 ### Behaviour changes

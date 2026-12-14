@@ -11,6 +11,7 @@ from __future__ import annotations
 import yaml
 
 MENU = "custom:powerengine-menu-card"
+PAGE = "custom:powerengine-page-card"
 NOW = "custom:powerengine-now-card"
 TODAY = "custom:powerengine-today-card"
 MONEY = "custom:powerengine-money-card"
@@ -65,6 +66,14 @@ def _health_name(cards: list[dict]) -> str:
 def _page(title: str, path: str, icon: str, cards: list[dict]) -> dict:
     return {"title": title, "path": path, "icon": icon, "type": "sections", "max_columns": 1,
             "sections": [{"type": "grid", "cards": [{"type": DEMO, "grid_options": FULL}] + cards}]}
+
+
+def _wide(title: str, path: str, icon: str, left: list[dict], right: list[dict] | None = None) -> dict:
+    """A page that uses a wide screen: a panel holding the page card (cards side by side where there is room)."""
+    card = {"type": PAGE, "top": [{"type": DEMO, "grid_options": FULL}], "left": left}
+    if right:
+        card["right"] = right
+    return {"title": title, "path": path, "icon": icon, "type": "panel", "cards": [card]}
 
 
 def _menu(rows: list[dict], title: str = "") -> dict:
@@ -122,7 +131,7 @@ def build(views: list[dict]) -> list[dict]:
                 inverter.append(card)
             else:
                 alerts.append(card)
-    now = ([_picture(flow)] + mode + alerts + [{"type": TODAY, "grid_options": FULL}]
+    now = (mode + alerts + [{"type": TODAY, "grid_options": FULL}]
            + _fold("Today's decisions", [c for c in activity if c.get("type") != "heading"])
            + [_menu([_row("Gauges and energy flow", "mdi:gauge", old)])])
 
@@ -168,8 +177,8 @@ def build(views: list[dict]) -> list[dict]:
     menus = [_menu(plans, "The plan"), _menu(pages, "Health"), _menu(tools, "Tools")]
     diagnostics = [m for m in menus if m["rows"]] + _fold("Engines compared, same day", compare) + folded
     return [
-        _page("Now", "now", "mdi:home-lightning-bolt", now),
-        _page("Costs", "costs", "mdi:cash-multiple", costs),
+        _wide("Now", "now", "mdi:home-lightning-bolt", [_picture(flow)], now),
+        _wide("Costs", "costs", "mdi:cash-multiple", costs),
         _page("Settings", "settings", "mdi:cog", settings),
         _page("Diagnostics", "diagnostics", "mdi:stethoscope", diagnostics),
     ]

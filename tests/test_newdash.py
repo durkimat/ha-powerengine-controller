@@ -19,7 +19,7 @@ def _walk(node):
     elif isinstance(node, dict):
         if "type" in node and node["type"] not in ("grid", "sections"):
             yield node
-        for key in ("sections", "cards", "rows", "card"):
+        for key in ("sections", "cards", "top", "left", "right", "rows", "card"):
             yield from _walk(node.get(key) or [])
 
 
@@ -32,7 +32,17 @@ def test_four_pages_each_starting_with_the_demo_card():
     assert doc["title"] == "Power Engine new"
     assert [v["path"] for v in doc["views"]] == ["now", "costs", "settings", "diagnostics"]
     for view in doc["views"]:
-        assert view["sections"][0]["cards"][0]["type"] == "custom:powerengine-demo-card"
+        first = view["cards"][0]["top"][0] if view["type"] == "panel" else view["sections"][0]["cards"][0]
+        assert first["type"] == "custom:powerengine-demo-card"
+
+
+def test_now_and_costs_are_panels_that_can_use_a_wide_screen():
+    views = _new()["views"]
+    assert [v["type"] for v in views] == ["panel", "panel", "sections", "sections"]
+    now, costs = views[0]["cards"][0], views[1]["cards"][0]
+    assert now["type"] == costs["type"] == "custom:powerengine-page-card"
+    assert [c["type"] for c in now["left"]] == ["custom:powerengine-now-card"] and now["right"]
+    assert "right" not in costs
 
 
 def test_every_card_of_the_old_dashboard_is_still_there():
@@ -69,7 +79,7 @@ def test_the_redrawn_cards_are_on_their_pages():
     now, costs, settings, _ = _new()["views"]
     types = [c["type"] for c in _walk(now)]
     assert "custom:powerengine-today-card" in types
-    assert costs["sections"][0]["cards"][1]["type"] == "custom:powerengine-money-card"
+    assert costs["cards"][0]["left"][0]["type"] == "custom:powerengine-money-card"
     shown = [c["show"] for c in _walk(settings) if c["type"] == "custom:powerengine-config-card"]
     assert shown == ["equipment", "tariff", "engine", "tools"]
 

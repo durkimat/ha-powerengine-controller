@@ -130,7 +130,8 @@ const PE_NOW_CSS = `
   .state.bad i { background: var(--error-color, #db4437); }
   .sub { margin-top: 2px; font-size: 13px; color: var(--secondary-text-color); }
   .sub:empty { display: none; }
-  .stage { max-width: 520px; margin: 0 auto; }
+  /* as large as the screen's height lets the whole picture be */
+  .stage { max-width: max(360px, calc((100vh - 230px) * 0.82)); margin: 0 auto; }
   .stage:empty { display: none; }
   .flat { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: 8px; padding: 4px 16px 8px; }
   .flat button { border: 0; border-radius: 12px; padding: 10px; background: var(--secondary-background-color); color: var(--primary-text-color);

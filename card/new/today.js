@@ -143,7 +143,8 @@ const PE_TODAY_CSS = `
   .tiles i, .keys i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; }
   .tiles small { font-size: 11px; color: var(--secondary-text-color); }
   .tiles b { display: block; font-size: 15px; white-space: nowrap; }
-  svg { width: 100%; height: auto; max-width: 560px; display: block; margin: 0 auto; }
+  svg { width: 100%; height: auto; display: block; margin: 0 auto; }
+  svg.ck { max-width: max(360px, calc(100vh - 260px)); }
   .lab { font-size: 10px; fill: var(--secondary-text-color); }
   .big { font-size: 23px; font-weight: 700; fill: var(--primary-text-color); }
   .grid { stroke: var(--divider-color); }
