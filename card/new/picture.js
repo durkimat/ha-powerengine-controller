@@ -388,12 +388,20 @@ function drawLabels(dt){
  if (now!==ROOT.drawn) { ROOT.drawn = now; ROOT.labelsEl.innerHTML = pills(list); }       // untouched when still, so taps always land
 }
 
+function sharpen(){
+ const shown = ROOT.clientWidth; if (!shown) return;
+ const ratio = Math.max(1, Math.min(3, (devicePixelRatio || 1) * shown / W));
+ if (Math.abs(ratio - R3.getPixelRatio()) < .05) return;
+ R3.setPixelRatio(ratio); R3.setSize(W,HT,false); R3.render(SC3, CAM);
+}
+
 function mount(){
  build();
  const layer = () => { const el = document.createElementNS("http://www.w3.org/2000/svg","svg"); el.setAttribute("viewBox",`0 0 ${W} ${HT}`); el.style.cssText = "position:absolute;inset:0;width:100%;height:100%"; return el; };
  ROOT.starsEl = layer(); ROOT.overEl = layer(); ROOT.overEl.style.pointerEvents = "none";
  ROOT.endsEl = document.createElementNS("http://www.w3.org/2000/svg","g"); ROOT.labelsEl = document.createElementNS("http://www.w3.org/2000/svg","g"); ROOT.overEl.append(ROOT.endsEl, ROOT.labelsEl);
  ROOT.append(ROOT.starsEl, R3.domElement, ROOT.overEl);
+ if (typeof ResizeObserver !== "undefined") new ResizeObserver(() => sharpen()).observe(ROOT);
  ROOT.addEventListener("pointerdown", e => { const x0 = e.clientX, y0 = world.yaw; dragged = false;
   const move = m => { const dx = m.clientX-x0; if (Math.abs(dx)>8) dragged = true; if (dragged) { dragging = true; world.yaw = Math.max(-80,Math.min(80,y0 - dx*.45)); update(); } };
   const stop = () => { if (dragging) { dragging = false; update(); } removeEventListener("pointermove",move); removeEventListener("pointerup",stop); removeEventListener("pointercancel",stop); };

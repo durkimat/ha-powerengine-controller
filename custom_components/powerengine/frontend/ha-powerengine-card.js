@@ -9905,7 +9905,7 @@ const MENU_CSS = `
   .bar button { width: 44px; height: 44px; border: 0; background: none; color: inherit; cursor: pointer; }
   .bar b { font-size: 18px; font-weight: 500; }
   .body { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 12px 12px calc(env(safe-area-inset-bottom, 0px) + 24px); }
-  .body .in-col { display: flex; flex-direction: column; gap: 12px; max-width: 800px; margin: 0 auto; }
+  .body .in-col { display: flex; flex-direction: column; gap: 12px; max-width: 1100px; margin: 0 auto; }
 `;
 
 /** A card as the dashboard would make it (with its `visibility` rules where Home Assistant's own wrapper exists). */
@@ -10026,6 +10026,94 @@ class PowerEngineMenuCard extends (typeof HTMLElement !== "undefined" ? HTMLElem
 
 if (typeof customElements !== "undefined" && !customElements.get("powerengine-menu-card")) {
   customElements.define("powerengine-menu-card", PowerEngineMenuCard);
+}
+/* custom:powerengine-page-card: a whole page of the new dashboard (a panel view), so that it can use a wide screen. One
+   column, in the order top, left, right, until there is room for the left and right cards side by side. Each card keeps
+   its `grid_options.columns` (of 12), as it would in a section. */
+
+/* The width is measured rather than asked of CSS (`container-type`), which would trap the pages that slide over this one
+   (the menu card's, fixed to the screen) inside the column. */
+const PE_PAGE_MID = 700, PE_PAGE_WIDE = 1100;
+
+const PE_PAGE_CSS = `
+  :host { display: block; }
+  .page { display: flex; flex-direction: column; gap: 8px; padding: 8px 8px 24px; margin: 0 auto; max-width: 520px; }
+  .grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 8px; align-content: start; min-width: 0; }
+  .grid:empty { display: none; }
+  .page.mid { max-width: 760px; }
+  .page.mid.one { max-width: 1500px; }
+  .page.wide.two { display: grid; max-width: 1500px; align-items: start; gap: 8px 16px;
+    grid-template-columns: clamp(480px, calc((100vh - 230px) * 0.82), 50%) minmax(0, 780px); justify-content: center; }
+  .page.wide.two .top { grid-column: 1 / -1; }
+`;
+
+const peWidthClasses = (width) => ({ mid: width >= PE_PAGE_MID, wide: width >= PE_PAGE_WIDE });
+
+const peSpan = (config) => {
+  const c = config && config.grid_options && config.grid_options.columns;
+  return c === undefined || c === "full" ? 12 : Math.max(1, Math.min(12, Number(c) || 12));
+};
+
+class PowerEnginePageCard extends (typeof HTMLElement !== "undefined" ? HTMLElement : class {}) {
+  setConfig(config) {
+    if (!config || !Array.isArray(config.left)) throw new Error("left is needed");
+    this._config = config;
+    this._children = [];
+    if (!this.shadowRoot) this.attachShadow({ mode: "open" });
+    this.shadowRoot.innerHTML = `<style>${PE_PAGE_CSS}</style><div class="page"><div class="grid top"></div><div class="grid left"></div><div class="grid right"></div></div>`;
+    this.shadowRoot.querySelector(".page").classList.add((config.right || []).length ? "two" : "one");
+    this._fit();
+    this._build();
+  }
+
+  connectedCallback() {
+    if (typeof ResizeObserver === "undefined") return;
+    this._ro = new ResizeObserver(() => this._fit());
+    this._ro.observe(this);
+  }
+
+  disconnectedCallback() { if (this._ro) this._ro.disconnect(); }
+
+  _fit() {
+    const page = this.shadowRoot && this.shadowRoot.querySelector(".page");
+    if (!page) return;
+    for (const [name, on] of Object.entries(peWidthClasses(this.clientWidth))) page.classList.toggle(name, on);
+  }
+
+  async _build() {
+    const config = this._config;
+    for (const part of ["top", "left", "right"]) {
+      const box = this.shadowRoot.querySelector(`.${part}`);
+      // the places are made first, so that cards arriving in any order stay in theirs
+      const slots = (config[part] || []).map((card) => {
+        const slot = document.createElement("div");
+        slot.style.cssText = `grid-column: span ${peSpan(card)}; min-width: 0`;
+        box.appendChild(slot);
+        return [slot, card];
+      });
+      for (const [slot, card] of slots) {
+        const el = await peCreateCard(card, this._hass);
+        if (this._config !== config) return;
+        if (this._hass) el.hass = this._hass;
+        this._children.push(el);
+        // a card its own rules hide takes no room
+        el.addEventListener("card-visibility-changed", () => { slot.style.display = el.hidden ? "none" : ""; });
+        slot.appendChild(el);
+        slot.style.display = el.hidden ? "none" : "";
+      }
+    }
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    (this._children || []).forEach((c) => { c.hass = hass; });
+  }
+
+  getCardSize() { return 20; }
+}
+
+if (typeof customElements !== "undefined" && !customElements.get("powerengine-page-card")) {
+  customElements.define("powerengine-page-card", PowerEnginePageCard);
 }
 /* The picture on the new dashboard's Now page: the house, what it has, the sun and weather as they are, and energy moving
  * along its cables. `peMakePicture(T, env)` is given three.js and a description of the house and its readings:
@@ -10417,12 +10505,20 @@ function drawLabels(dt){
  if (now!==ROOT.drawn) { ROOT.drawn = now; ROOT.labelsEl.innerHTML = pills(list); }       // untouched when still, so taps always land
 }
 
+function sharpen(){
+ const shown = ROOT.clientWidth; if (!shown) return;
+ const ratio = Math.max(1, Math.min(3, (devicePixelRatio || 1) * shown / W));
+ if (Math.abs(ratio - R3.getPixelRatio()) < .05) return;
+ R3.setPixelRatio(ratio); R3.setSize(W,HT,false); R3.render(SC3, CAM);
+}
+
 function mount(){
  build();
  const layer = () => { const el = document.createElementNS("http://www.w3.org/2000/svg","svg"); el.setAttribute("viewBox",`0 0 ${W} ${HT}`); el.style.cssText = "position:absolute;inset:0;width:100%;height:100%"; return el; };
  ROOT.starsEl = layer(); ROOT.overEl = layer(); ROOT.overEl.style.pointerEvents = "none";
  ROOT.endsEl = document.createElementNS("http://www.w3.org/2000/svg","g"); ROOT.labelsEl = document.createElementNS("http://www.w3.org/2000/svg","g"); ROOT.overEl.append(ROOT.endsEl, ROOT.labelsEl);
  ROOT.append(ROOT.starsEl, R3.domElement, ROOT.overEl);
+ if (typeof ResizeObserver !== "undefined") new ResizeObserver(() => sharpen()).observe(ROOT);
  ROOT.addEventListener("pointerdown", e => { const x0 = e.clientX, y0 = world.yaw; dragged = false;
   const move = m => { const dx = m.clientX-x0; if (Math.abs(dx)>8) dragged = true; if (dragged) { dragging = true; world.yaw = Math.max(-80,Math.min(80,y0 - dx*.45)); update(); } };
   const stop = () => { if (dragging) { dragging = false; update(); } removeEventListener("pointermove",move); removeEventListener("pointerup",stop); removeEventListener("pointercancel",stop); };
@@ -10760,7 +10856,8 @@ const PE_NOW_CSS = `
   .state.bad i { background: var(--error-color, #db4437); }
   .sub { margin-top: 2px; font-size: 13px; color: var(--secondary-text-color); }
   .sub:empty { display: none; }
-  .stage { max-width: 520px; margin: 0 auto; }
+  /* as large as the screen's height lets the whole picture be */
+  .stage { max-width: max(360px, calc((100vh - 230px) * 0.82)); margin: 0 auto; }
   .stage:empty { display: none; }
   .flat { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: 8px; padding: 4px 16px 8px; }
   .flat button { border: 0; border-radius: 12px; padding: 10px; background: var(--secondary-background-color); color: var(--primary-text-color);
@@ -11082,7 +11179,8 @@ const PE_TODAY_CSS = `
   .tiles i, .keys i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; }
   .tiles small { font-size: 11px; color: var(--secondary-text-color); }
   .tiles b { display: block; font-size: 15px; white-space: nowrap; }
-  svg { width: 100%; height: auto; max-width: 560px; display: block; margin: 0 auto; }
+  svg { width: 100%; height: auto; display: block; margin: 0 auto; }
+  svg.ck { max-width: max(360px, calc(100vh - 260px)); }
   .lab { font-size: 10px; fill: var(--secondary-text-color); }
   .big { font-size: 23px; font-weight: 700; fill: var(--primary-text-color); }
   .grid { stroke: var(--divider-color); }
@@ -11288,7 +11386,12 @@ function peSankey(links, colours) {
 
 const PE_MONEY_CSS = `
   :host { display: block; }
+  :host { container-type: inline-size; }
   .col { display: flex; flex-direction: column; gap: 10px; }
+  @container (min-width: 1000px) {
+    .col { display: block; columns: 2; column-gap: 12px; }
+    .col > * { break-inside: avoid; margin-bottom: 10px; }
+  }
   ha-card { padding: 12px; display: block; }
   .chips { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
   .chips button { border: 1px solid var(--divider-color); border-radius: 999px; background: var(--ha-card-background, var(--card-background-color)); color: var(--primary-text-color); font: inherit; font-size: 13px; padding: 8px 12px; cursor: pointer; }

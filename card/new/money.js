@@ -106,7 +106,12 @@ function peSankey(links, colours) {
 
 const PE_MONEY_CSS = `
   :host { display: block; }
+  :host { container-type: inline-size; }
   .col { display: flex; flex-direction: column; gap: 10px; }
+  @container (min-width: 1000px) {
+    .col { display: block; columns: 2; column-gap: 12px; }
+    .col > * { break-inside: avoid; margin-bottom: 10px; }
+  }
   ha-card { padding: 12px; display: block; }
   .chips { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
   .chips button { border: 1px solid var(--divider-color); border-radius: 999px; background: var(--ha-card-background, var(--card-background-color)); color: var(--primary-text-color); font: inherit; font-size: 13px; padding: 8px 12px; cursor: pointer; }

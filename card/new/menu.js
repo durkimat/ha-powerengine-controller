@@ -25,7 +25,7 @@ const MENU_CSS = `
   .bar button { width: 44px; height: 44px; border: 0; background: none; color: inherit; cursor: pointer; }
   .bar b { font-size: 18px; font-weight: 500; }
   .body { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 12px 12px calc(env(safe-area-inset-bottom, 0px) + 24px); }
-  .body .in-col { display: flex; flex-direction: column; gap: 12px; max-width: 800px; margin: 0 auto; }
+  .body .in-col { display: flex; flex-direction: column; gap: 12px; max-width: 1100px; margin: 0 auto; }
 `;
 
 /** A card as the dashboard would make it (with its `visibility` rules where Home Assistant's own wrapper exists). */
