@@ -80,6 +80,24 @@ SETTINGS: dict[str, tuple] = {
     "wear_p": ("number", 0.0, 0, 20, "p/kWh", "Battery wear",
                "Cost counted for each kWh the battery gives out (to the house or sold). 0: a sunk cost. Engine 2 "
                "only: engine 1 has its own Battery wear cost."),
+    # --- cheap time --------------------------------------------------------------------------------------------
+    "swing": ("bool", False, None, None, "", "Cheap time: swing between two levels",
+              "While selling pays for buying it back, the battery is always charging or selling: up to the top level, "
+              "down to the bottom level, and turning only there. Full again by 06:00. The plan shown ahead does not "
+              "include this. Needs arbitrage on."),
+    "swing_top_soc": ("number", 96, 20, 100, "%", "Swing: top level", "Charging turns to selling here."),
+    "swing_start_soc": ("number", 80, 0, 100, "%", "Swing: bottom level at 06:00",
+                        "Selling turns to charging here. It moves in a straight line through the day to the 23:00 "
+                        "level. A sale is always at least 15 points."),
+    "swing_end_soc": ("number", 30, 0, 100, "%", "Swing: bottom level at 23:00",
+                      "The bottom level at the end of the day."),
+    "swing_night_soc": ("number", 92, 0, 100, "%", "Swing: bottom level at 06:00 after the night",
+                        "Overnight the bottom level rises from the 23:00 level to this one. 0: it stays at the 23:00 "
+                        "level."),
+    "price_wait_s": ("int", 0, 0, 600, "s", "Wait before believing cheap time has ended",
+                     "At a half-hour that follows a cheap one, a dear price counts only after this long: smart slots "
+                     "are often listed again a few minutes late. 150 suits a check for new slots every 3 minutes. "
+                     "0: off."),
     # --- the forecast ------------------------------------------------------------------------------------------
     "forecast_caution": ("choice", "balanced", CAUTION, None, "", "Forecast caution",
                          "What the battery keeps for the house before it sells while energy is dear, until energy "
@@ -123,6 +141,8 @@ SECTIONS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
      ("reserve_soc", "range_low_soc", "range_high_soc", "range_firmness", "min_run_pct", "slot_floor_soc",
       "slot_odds_pct")),
     ("trading", "Trading", ("switch_cost_p", "wear_p")),
+    ("cheap", "Cheap time",
+     ("swing", "swing_top_soc", "swing_start_soc", "swing_end_soc", "swing_night_soc", "price_wait_s")),
     ("forecast", "Forecast", ("forecast_caution", "learn")),
     ("advanced", "Advanced",
      ("hard_floor_margin_pct", "learn_soc_offset", "scenario_half_life_days", "scenario_prior_days",
@@ -166,6 +186,12 @@ class V2Settings:
     slot_odds_pct: float = 60
     switch_cost_p: float = 2.0
     wear_p: float = 0.0
+    swing: bool = False
+    swing_top_soc: float = 96
+    swing_start_soc: float = 80
+    swing_end_soc: float = 30
+    swing_night_soc: float = 92
+    price_wait_s: int = 0
     forecast_caution: str = "balanced"
     learn: bool = True
     hard_floor_margin_pct: float = 1

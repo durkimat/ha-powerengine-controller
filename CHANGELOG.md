@@ -2,6 +2,24 @@
 
 Every release lists **Behaviour changes** (anything that changes what PowerEngine does to your system) first.
 
+## 0.9.261 (beta)
+
+### Behaviour changes
+
+Nothing changes until you switch these on: both are off by default. Restart Home Assistant after updating.
+
+Two new engine v2 settings, on the config page under "Cheap time":
+
+- **Swing between two levels.** While electricity is cheap enough that selling pays for buying it back, the battery is
+  always charging or selling. It charges to 96%, sells down to a bottom level, and turns only there. The bottom falls
+  from 80% at 06:00 to 30% at 23:00, then rises again overnight so the battery is full at 06:00. The four levels can be
+  changed. The plan shown ahead does not include this, so in cheap time the battery will not match it.
+- **Wait before believing cheap time has ended.** At a half-hour that follows a cheap one, a dear price counts only
+  after the set time (150 seconds is suggested). This stops short switches when a smart slot is listed again a few
+  minutes late. Cost figures still use the real price.
+
+The swing is meant to be used together with the wait.
+
 ## 0.9.260 (beta)
 
 ### Behaviour changes

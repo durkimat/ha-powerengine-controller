@@ -142,7 +142,8 @@ def forecast_kwh(items: Any) -> float | None:
 
 def read(cfg: Config, get_state: GetState, now: datetime | None = None, tariff: KrakenTariff | None = None,
          events: AxleEvents | None = None, ev: ZappiCharger | None = None,
-         forecast: SolcastForecast | None = None, hold: Hold | None = None) -> Readings:
+         forecast: SolcastForecast | None = None, hold: Hold | None = None,
+         price_wait_s: float = 0) -> Readings:
     """Build Readings from the config's mappings using `get_state(entity_id)`. The supplier's tariff data and the
     aggregator's events are parsed by the tariff and event adapters, and the car charger's by the EV adapter (the
     Kraken, Axle and Zappi ones unless given), and the forecast's by the forecast adapter (Solcast). `hold` keeps the
@@ -252,6 +253,9 @@ def read(cfg: Config, get_state: GetState, now: datetime | None = None, tariff: 
     own_price = getattr(tariff, "slot_price", None)
     if own_price is not None:
         r.rates, r.import_rate = own_price(state, r.rates, r.import_rate, r.now)
+    held = getattr(tariff, "held_price", None)
+    if price_wait_s and held is not None:
+        r.rates, r.import_rate = held(state, r.rates, r.import_rate, r.now, price_wait_s)
 
     r.ev_plug, r.ev_status, r.ev_mode, r.ev_session_kwh = (ev_raw["plug"], ev_raw["status"], ev_raw["mode"],
                                                             ev_raw["session_kwh"])

@@ -141,6 +141,20 @@ fixed: 30, 60, 120, then 240 minutes (page 8).
 | `battery_location` | `garage` | Plan | How fast the battery follows the outside temperature |
 | `publisher` | `auto` | Other | How entities are published |
 
+## Engine v2: cheap time (0.9.261)
+
+Both are off by default and are on the config page under "Cheap time".
+
+| Setting | Default | What it does |
+|---|---|---|
+| `swing` | false | While selling pays for buying it back (import price divided by the round-trip efficiency, plus battery wear, is below the export price), the executor ignores the plan's decision: it charges to `swing_top_soc`, sells to the bottom level, and turns only there. It turns early enough to be full at 06:00. Where selling is not allowed (the car) it only charges. Needs arbitrage on. Grid events, the override and the reserve still come first; free power is left to the plan |
+| `swing_top_soc` | 96 % | The top (never above the charge ceiling) |
+| `swing_start_soc`, `swing_end_soc` | 80 %, 30 % | The bottom level at 06:00 and at 23:00, a straight line between |
+| `swing_night_soc` | 92 % | The bottom rises from the 23:00 level to this by 06:00 (0: held). A sale is always at least 15 points |
+| `price_wait_s` | 0 s | At a half-hour that follows a cheap one, a dear price counts only after this long, for decisions only (costs use the real price). 150 suits a smart-slot check every 3 minutes |
+
+The plan shown ahead does not include the swing. A price rise counts once it has lasted six minutes.
+
 ## 7.4 Fixed values in "inputs" (not on the Safety list)
 
 Roles that can carry a fixed `value` instead of an entity: `battery_capacity` (18 kWh), `battery_round_trip` (90.25%),

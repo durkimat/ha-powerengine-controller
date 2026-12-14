@@ -999,7 +999,8 @@ class Engine:
         marks = {}                                 # seconds spent in each part, for the log when a tick is slow
         try:
             r = read(self.cfg, self._state_all, None,
-                     self._tariff(), self._events(), self._ev(), self._forecast(), self._hold())
+                     self._tariff(), self._events(), self._ev(), self._forecast(), self._hold(),
+                     price_wait_s=self.cfg.engine_v2.price_wait_s)    # decisions only: costs use the real price
             marks["read"] = monotonic() - started
             eng = self._engine_v2()
             method = self._control_method()

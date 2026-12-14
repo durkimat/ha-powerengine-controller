@@ -14,7 +14,7 @@ stays in `pe_core.smartcharge`; this class only says which entities and values a
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -145,6 +145,26 @@ class KrakenTariff:
         return out, ours
 
     _differ_since: datetime | None = None
+
+    def held_price(self, state: StateFn, rates: list[Window], live: float | None, now: datetime,
+                   wait_s: float) -> tuple[list[Window], float | None]:
+        """(rates, live price) with a cheap time that has just ended not yet believed: for `wait_s` from the start of
+        a half-hour that follows a cheap one (a cheap rate, or a smart slot), that half-hour is still cheap."""
+        started = now.replace(minute=0 if now.minute < 30 else 30, second=0, microsecond=0)
+        paid = [w.value for w in rates if w.value]
+        if (now - started).total_seconds() >= wait_s or not paid or max(paid) - min(paid) < 0.005:
+            return rates, live
+        cheap = min(paid)
+        before = started - timedelta(seconds=1)
+        attrs = (state("smart_dispatches") or {}).get("attributes") or {}
+        items = [d for key in ("planned_dispatches", "started_dispatches") for d in attrs.get(key) or []
+                 if str((d or {}).get("source") or "").lower() not in BUMP_SOURCES]
+        was = any(w.start <= before < w.end and w.value == cheap for w in rates) \
+            or any(s.start < started <= s.end for s in parse_windows(items))
+        if not was:
+            return rates, live
+        out = [Window(w.start, w.end, cheap) if w.start <= now < w.end and w.value else w for w in rates]
+        return out, cheap if live else live
 
     def read_offpeak(self, state: StateFn) -> bool | None:
         off = state("offpeak_now")
