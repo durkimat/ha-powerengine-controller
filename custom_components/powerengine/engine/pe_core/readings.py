@@ -113,6 +113,10 @@ class Readings:
         """The charger says the charge is complete (car full) while the car is still plugged in."""
         return self._ev_adapter().complete(self.ev_state(), self.ev_status)
 
+    def ev_boosting(self) -> bool:
+        """The charger says it was told to charge: what the house exports makes no difference to it."""
+        return self._ev_adapter().boosting(self.ev_status)
+
     def axle_state(self) -> str:
         if self.axle_active:
             return "active"

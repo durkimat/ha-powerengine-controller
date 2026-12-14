@@ -151,6 +151,7 @@ Both are off by default and are on the config page under "Cheap time".
 | `swing_top_soc` | 96 % | The top (never above the charge ceiling) |
 | `swing_start_soc`, `swing_end_soc` | 80 %, 30 % | The bottom level at 06:00 and at 23:00, a straight line between |
 | `swing_night_soc` | 92 % | The bottom rises from the 23:00 level to this by 06:00 (0: held). A sale is always at least 15 points |
+| `swing_sells_to_car` | true | A car that starts charging at a cheap rate during a swing sale does not end it: it may take what is sold, and the battery charges at the bottom level as usual (ending the sale would stop the spare power the car lives on, and the two would flip back and forth). A car the charger says it is boosting is not fed: the battery charges with it |
 | `price_wait_s` | 0 s | At a half-hour that follows a cheap one, a dear price counts only after this long, for decisions only (costs use the real price). 150 suits a smart-slot check every 3 minutes |
 
 The plan shown ahead does not include the swing. A price rise counts once it has lasted six minutes.

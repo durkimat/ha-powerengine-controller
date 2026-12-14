@@ -94,7 +94,9 @@ Things worth noticing:
 ## 4.3 When the car is charging
 
 Inside `_with_plan` (only when the house load includes the car, `house_load_includes_ev`, default on). The aim is "the
-battery must never feed the car".
+battery must never feed the car". (Engine 2's cheap-time swing makes one exception: a sale that is already running
+carries on when the car starts, unless the charger says it is boosting: `swing_sells_to_car`, see
+[07-settings.md](07-settings.md).)
 
 ```mermaid
 %%{init: {"htmlLabels": false, "flowchart": {"htmlLabels": false, "padding": 14, "nodeSpacing": 40, "rankSpacing": 50, "useMaxWidth": false}, "sequence": {"wrap": true, "useMaxWidth": false}}}%%

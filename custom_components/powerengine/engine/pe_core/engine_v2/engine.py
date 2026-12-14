@@ -23,7 +23,7 @@ from .learning import Learner
 from .observe import Observer
 from .settings import V2Settings
 from .triggers import Triggers
-from .types import SELF_USE, Event, ModeState, Observation, StepInput, StepOutput, ValueResult
+from .types import EXPORT, SELF_USE, Event, ModeState, Observation, StepInput, StepOutput, ValueResult
 
 try:                                        # layers 2 and 3 are written separately
     from . import forecast, value
@@ -144,7 +144,8 @@ class EngineV2:
         seg = None
         if self.vr is not None:
             seg = next((g for g in self.vr.forecast.segments if g.start <= now < g.end), None)
-        lim = rules.limits_now(inp.situation, obs, seg, facts, s, r, reserve_latched=self.executor.reserve_latched)
+        lim = rules.limits_now(inp.situation, obs, seg, facts, s, r, reserve_latched=self.executor.reserve_latched,
+                               selling=self.executor.swing == "down" and self.executor.mode == EXPORT)
 
         # --- the mode ---
         mode, decision, new_events, changed = self.executor.step(now, obs, lim, ln, self.vr, tuple(events), facts)
