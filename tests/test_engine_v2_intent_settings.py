@@ -184,7 +184,7 @@ def test_no_saved_odds_is_sixty():
 # ---- the catalogue and the checks ------------------------------------------------------------------------------
 def test_the_catalogue_sections_and_every_setting_in_exactly_one():
     cat = catalogue()
-    assert [s["key"] for s in cat["sections"]] == ["allowed", "range", "trading", "forecast", "advanced"]
+    assert [s["key"] for s in cat["sections"]] == ["allowed", "range", "trading", "cheap", "forecast", "advanced"]
     listed = [k for s in cat["sections"] for k in s["keys"]]
     assert sorted(listed) == sorted(SETTINGS) and len(listed) == len(set(listed))
     assert [k for _, _, keys in SECTIONS for k in keys] == listed

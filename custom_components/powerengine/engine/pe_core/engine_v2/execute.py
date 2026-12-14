@@ -47,6 +47,12 @@ LEVEL_EPS = LEVEL_TOL_PCT     # points: a mode that runs "until" a level is done
 
 DEADLINE_GRACE_MIN = 10            # how long a run may pass its expected end before a re-plan
 
+# the swing between two levels in cheap time (`Executor._swing`)
+SWING_DAY_FROM, SWING_DAY_TO = 6, 23          # the bottom level falls through the day and rises through the night
+SWING_MORNING_H = 8                           # this close to the morning, turn in time to be full then
+SWING_MIN_POINTS = 15                         # the smallest sale
+SWING_PRICE_LASTS_S = 360                     # a price rise counts once it has lasted this long
+
 
 @dataclass
 class _Pick:
@@ -104,6 +110,8 @@ class Executor:
         self.prev_rule: str = st.get("prev_rule", "")
         self.changes: list = list(st.get("changes") or [])         # [ts, from, to] of recent mode changes
         self.exits: list = list(st.get("exits") or [])
+        self.swing: str | None = st.get("swing")                  # cheap time: "up" filling, "down" selling
+        self.swing_cheap_ts: float = st.get("swing_cheap_ts") or 0.0
         self.dec: dict | None = st.get("dec")                      # the decision being carried out (`_follow`)
         lines = st.get("lines")
         known = {f.name for f in fields(Lines)}                    # a field an earlier release saved is dropped
@@ -180,6 +188,11 @@ class Executor:
         if ln is None:
             return _Pick(SELF_USE, "no_lines", "The live comparison could not be made: the battery stays on self-use",
                          forced=True)
+        if self.s.swing:
+            pick = self._swing(now, lim, ln, vr, level, facts)
+            if pick is not None:
+                self.dec = None                            # the plan's decision is taken afresh afterwards
+                return pick
         mode, target = self._follow(now, lim, vr, ln, level, facts)
         pick = self._pick_for(mode, lim, ln, target)
         seg = next((g for g in vr.forecast.segments if g.start <= now < g.end), None)
@@ -187,6 +200,56 @@ class Executor:
             pick = replace(pick, why=f"{pick.why}. Waiting for new prices: the plan still has "
                                      f"{planned_price_p(seg):.2f}p for now")
         return pick
+
+    def _swing(self, now: datetime, lim: Limits, ln: Lines, vr: ValueResult, level: float,
+               facts: BatteryFacts) -> _Pick | None:
+        """Cheap time (selling pays for buying it back): always charging or selling. Fill to the top, sell to the
+        bottom, turn only there, or to be full by the morning. Where selling is not allowed (the car): charge if not
+        full. None: the plan decides."""
+        seg = next((g for g in vr.forecast.segments if g.start <= now < g.end), None)
+        if not self.s.arbitrage or CHARGE not in lim.allowed or seg is None or seg.free:
+            return None
+        ts = now.timestamp()
+        back_p = ln.import_p / (facts.eta_charge * facts.eta_discharge) + self.s.wear_p
+        if back_p < ln.export_p:
+            self.swing_cheap_ts = ts
+        elif ts - self.swing_cheap_ts > SWING_PRICE_LASTS_S:       # a price rise counts once it has lasted
+            return None
+        top = min(self.s.swing_top_soc, lim.ceiling_soc)
+        charge = _Pick(CHARGE, "value", f"Cheap time: filling to {top:.0f}%", target_soc=top,
+                       power_w=_w(lim.charge_cap_kw))
+        if EXPORT not in lim.allowed:
+            return charge if level < top - LEVEL_EPS else None
+        local = now.astimezone(self._tz) if self._tz else now
+        h = local.hour + local.minute / 60
+        start, end, night = self.s.swing_start_soc, self.s.swing_end_soc, self.s.swing_night_soc
+        if SWING_DAY_FROM <= h < SWING_DAY_TO:
+            bottom = start + (end - start) * (h - SWING_DAY_FROM) / (SWING_DAY_TO - SWING_DAY_FROM)
+        elif night > 0:
+            hours = 24 - SWING_DAY_TO + SWING_DAY_FROM
+            bottom = end + (night - end) * ((h - SWING_DAY_TO) % 24) / hours
+        else:
+            bottom = end
+        bottom = max(min(bottom, top - SWING_MIN_POINTS), lim.floor_soc)
+        morning = local.replace(hour=SWING_DAY_FROM, minute=0, second=0, microsecond=0)
+        if morning <= local:
+            morning += timedelta(days=1)
+        left = (morning.timestamp() - ts) / 3600              # hours to the morning
+        near = left <= SWING_MORNING_H
+        if self.swing is None:
+            self.swing = "down" if self.mode == EXPORT else "up"
+        if level >= top - LEVEL_EPS:
+            self.swing = "up" if near and left <= 0.5 else "down"
+        elif level <= bottom + LEVEL_EPS:
+            self.swing = "up"
+        if near:
+            fill = facts.max_charge_kw * facts.eta_charge / facts.capacity_kwh * 100 * 0.92       # points per hour
+            if left <= max(0.0, top - level) / fill + 0.05 and level < top - LEVEL_EPS:
+                self.swing = "up"                              # a turn stays turned: only the top turns it back
+        if self.swing == "up":
+            return charge
+        return _Pick(EXPORT, "value", f"Cheap time: selling down to {bottom:.0f}%", target_soc=round(bottom, 1),
+                     power_w=_w(lim.discharge_cap_kw))
 
     def _follow(self, now: datetime, lim: Limits, vr: ValueResult, ln: Lines, level: float,
                 facts: BatteryFacts) -> tuple[str, float | None]:
@@ -483,7 +546,8 @@ class Executor:
                          deadline=deadline, lines=self.lines)
 
     def state(self) -> dict:
-        return {"mode": self.mode, "since": self.since, "leg_from": self.leg_from, "why": self.why, "rule": self.rule,
+        return {"swing": self.swing, "swing_cheap_ts": self.swing_cheap_ts,
+                "mode": self.mode, "since": self.since, "leg_from": self.leg_from, "why": self.why, "rule": self.rule,
                 "chosen_by": self.chosen_by, "target_soc": self.target_soc, "power_w": self.power_w,
                 "deadline": self.deadline, "deadline_fired": self.deadline_fired, "dl_key": self.dl_key,
                 "sun_spare": self.sun_spare, "reserve_latched": self.reserve_latched,
