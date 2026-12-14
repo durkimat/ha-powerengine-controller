@@ -2,6 +2,15 @@
 
 Every release lists **Behaviour changes** (anything that changes what PowerEngine does to your system) first.
 
+## 0.9.267 (beta)
+
+### Behaviour changes
+
+New dashboard layout only. Nothing about how the battery is controlled changes.
+
+- The status tiles under the inverter box (Power Engine, saved today, car, smart charge, grid event, free power) are two to
+  a row again. Since 0.9.262 they were squeezed four to a row, and on a phone their words were cut to a letter or two.
+
 ## 0.9.266 (beta)
 
 ### Behaviour changes

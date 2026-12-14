@@ -152,3 +152,11 @@ test("picture: there are twenty more visitors, each with a time to come and a wa
     assert.equal(typeof a.make, "function", name);
   }
 });
+
+test("a flat tile on a page is never narrower than half, as in a section", () => {
+  const { peSpan } = require("../new/page.js");
+  assert.equal(peSpan({ type: "tile", grid_options: { columns: 3 } }), 6);
+  assert.equal(peSpan({ type: "tile", grid_options: { columns: "full" } }), 12);
+  assert.equal(peSpan({ type: "tile", vertical: true, grid_options: { columns: 3 } }), 3);
+  assert.equal(peSpan({ type: "custom:powerengine-toggle-card", grid_options: { columns: 3 } }), 3);
+});
