@@ -248,7 +248,8 @@ class Executor:
                 self.swing = "up"                              # a turn stays turned: only the top turns it back
         if self.swing == "up":
             return charge
-        return _Pick(EXPORT, "value", f"Cheap time: selling down to {bottom:.0f}%", target_soc=round(bottom, 1),
+        car = "; the car may take some" if lim.rule == "car_sale" else ""
+        return _Pick(EXPORT, "value", f"Cheap time: selling down to {bottom:.0f}%{car}", target_soc=round(bottom, 1),
                      power_w=_w(lim.discharge_cap_kw))
 
     def _follow(self, now: datetime, lim: Limits, vr: ValueResult, ln: Lines, level: float,

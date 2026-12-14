@@ -2,6 +2,21 @@
 
 Every release lists **Behaviour changes** (anything that changes what PowerEngine does to your system) first.
 
+## 0.9.266 (beta)
+
+### Behaviour changes
+
+Cheap time selling (the swing) no longer flips back and forth with a car that takes spare power.
+
+- A sale that is already running now carries on when the car starts charging. The car may take some or all of what is
+  being sold. The battery turns to charging at its bottom level as before, and stays charging up to the top level.
+- If the charger says it is boosting (it has been told to charge, so spare power makes no difference), the battery charges
+  with the car as before.
+- New setting under Cheap time, "Swing: a sale carries on if the car starts". It is on. Turn it off to go back to the
+  old behaviour.
+- Cost: in cheap time, a unit that goes into the car instead of being exported is worth about 8p less at today's prices.
+- Outside a running sale, and at the normal rate, the car rules are unchanged: the battery does not feed the car.
+
 ## 0.9.265 (beta)
 
 ### Behaviour changes

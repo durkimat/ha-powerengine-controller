@@ -4,9 +4,10 @@ from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace as NS
 
+from pe_core.engine_v2 import rules
 from pe_core.engine_v2.execute import Executor
 from pe_core.engine_v2.settings import V2Settings
-from pe_core.engine_v2.types import CHARGE, EXPORT, HOLD, SELF_USE, Limits
+from pe_core.engine_v2.types import CHARGE, EXPORT, HOLD, SELF_USE, BatteryFacts, Limits
 
 T = datetime(2026, 12, 13, 14, 30, tzinfo=timezone.utc)      # half way down the day's line: bottom 55
 FACTS = NS(max_charge_kw=5.0, max_discharge_kw=5.0, eta_charge=0.88, eta_discharge=0.88, capacity_kwh=18.0)
@@ -70,3 +71,31 @@ def test_the_state_is_kept_over_a_restart():
     ex = Executor(ON)
     assert _pick(ex, 96) == EXPORT
     assert _pick(Executor(ON, ex.state()), 80) == EXPORT
+
+
+def _limits(selling, status="Charging", settings=None, level=60.0):
+    readings = NS(ev_power=3100.0, import_rate=0.0666, export_rate=0.15, rates=[], axle_state=lambda: "idle",
+                  free_state=lambda: "idle", house_power=800.0, solar_power=0.0,
+                  ev_boosting=lambda: "boost" in status.lower())
+    obs = NS(now=T, car_charging=True, level_filtered=level, level_reported=level)
+    situation = NS(override=None, house_load_includes_ev=True)
+    facts = BatteryFacts(capacity_kwh=18.0, max_charge_kw=5.0, max_discharge_kw=5.0, hard_floor_soc=10)
+    seg = NS(charge_factor=1.0, overnight=False, slot_prob=1.0, slot_import_p=6.66, import_p=6.66,
+             event_charge_to=None)
+    return rules.limits_now(situation, obs, seg, facts, settings or ON, readings, selling=selling)
+
+
+def test_a_car_taking_the_sale_does_not_end_it():
+    lim = _limits(selling=True)
+    assert lim.rule == "car_sale" and lim.forced is None and EXPORT in lim.allowed
+    ex = Executor(ON)
+    assert _pick(ex, 96, lim=lim) == EXPORT
+    assert _pick(ex, 55, lim=lim) == CHARGE and ex.swing == "up"      # the bottom: charge, and stay charging
+    assert _limits(selling=ex.swing == "down").forced == CHARGE
+
+
+def test_the_car_still_charges_the_battery_otherwise():
+    for lim in (_limits(selling=False), _limits(selling=True, status="Boosting"),
+                _limits(selling=True, settings=replace(ON, swing=False)),
+                _limits(selling=True, settings=replace(ON, swing_sells_to_car=False))):
+        assert lim.rule == "car_charge" and lim.forced == CHARGE

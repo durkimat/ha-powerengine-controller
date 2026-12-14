@@ -20,6 +20,8 @@ Active, Passive and Pause are not rules here: v2 always decides, and `Situation.
 
 from __future__ import annotations
 
+import functools
+from dataclasses import replace
 from datetime import datetime, timedelta
 
 from ..forecast import SLOT, slot_start
@@ -194,9 +196,10 @@ def _cheapest_p(seg: Segment | None) -> float | None:
 
 
 def limits_now(situation: Situation, obs: Observation, seg: Segment | None, facts: BatteryFacts,
-               settings: V2Settings, readings, *, reserve_latched: bool = False) -> Limits:
+               settings: V2Settings, readings, *, reserve_latched: bool = False, selling: bool = False) -> Limits:
     """The rules now, from the live readings. `reserve_latched` (the executor's memory of being held at the reserve)
-    makes the level rise the level band above it before discharging may start again."""
+    makes the level rise the level band above it before discharging may start again. `selling`: the cheap-time swing is
+    on its way down, so a car taking spare power doesn't end the sale."""
     r = readings
     manual = None
     text = ""
@@ -211,15 +214,21 @@ def limits_now(situation: Situation, obs: Observation, seg: Segment | None, fact
     if price is None:
         price = _cheapest_p(seg)
     car_on = obs.car_charging and situation.house_load_includes_ev
-    return _core(settings, facts, now_p=price,
-                 event=r.axle_state() == "active", manual=manual, free=r.free_state() == "active",
-                 car=car_on, level=level,
-                 charge_factor=seg.charge_factor if seg is not None else 1.0,
-                 house_kw=(r.house_power or 0.0) / 1000.0 if r.house_power is not None else None,
-                 solar_kw=(r.solar_power or 0.0) / 1000.0, car_kw=car_kw,
-                 reserve_latched=reserve_latched, override_text=text, cheap=_cheap(seg), price_p=_cheapest_p(seg),
-                 cheap_time=seg is not None and _cheap(seg),
-                 event_charge_to=seg.event_charge_to if seg is not None else None)
+    live = functools.partial(
+        _core, settings, facts, now_p=price, event=r.axle_state() == "active", manual=manual,
+        free=r.free_state() == "active", level=level, charge_factor=seg.charge_factor if seg is not None else 1.0,
+        house_kw=(r.house_power or 0.0) / 1000.0 if r.house_power is not None else None,
+        solar_kw=(r.solar_power or 0.0) / 1000.0, car_kw=car_kw, reserve_latched=reserve_latched,
+        override_text=text, cheap=_cheap(seg), price_p=_cheapest_p(seg), cheap_time=seg is not None and _cheap(seg),
+        event_charge_to=seg.event_charge_to if seg is not None else None)
+    lim = live(car=car_on)
+    if lim.rule == "car_charge" and selling and settings.swing and settings.swing_sells_to_car \
+            and not r.ev_boosting():
+        # ending the sale here would stop the spare power, so the car would stop, so the sale would start again
+        lim = live(car=False)
+        if lim.rule == "normal":
+            lim = replace(lim, rule="car_sale")
+    return lim
 
 
 def limits_for(seg: Segment, facts: BatteryFacts, settings: V2Settings, *,

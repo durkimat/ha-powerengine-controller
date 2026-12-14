@@ -112,3 +112,8 @@ def test_protocol_registry_and_names():
     assert isinstance(z, ZappiCharger) and isinstance(z, EVAdapter) and z.name == "zappi"
     assert "zappi" in adapter_names("ev")
     assert display(EV_CHARGER, z.display_names()) == "Zappi"
+
+
+def test_boosting_is_read_from_the_charger_status():
+    assert ZappiCharger.boosting("Boosting")
+    assert not any(ZappiCharger.boosting(x) for x in ("Charging", "Paused", "Completed", None))

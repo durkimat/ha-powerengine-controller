@@ -9,7 +9,7 @@ from test_engine_v2_observe import T0, inp
 
 from pe_core.engine_v2.engine import EngineV2
 from pe_core.engine_v2.settings import V2Settings
-from pe_core.engine_v2.types import CHARGE, HOLD
+from pe_core.engine_v2.types import CHARGE, EXPORT, HOLD
 
 SETTINGS = V2Settings(charge_max_import_p=15.0)
 DEAR, CHEAP = 0.2884, 0.0666
@@ -41,3 +41,16 @@ def test_it_holds_only_once_the_highest_grid_charge_is_reached():
     assert step(EngineV2(s), 100, CHEAP, soc=60.0).mode.mode == CHARGE
     out = step(EngineV2(s), 100, CHEAP, soc=80.0)
     assert out.mode.mode == HOLD and out.decision.rule == "v2_car" and "80%" in out.mode.why
+
+
+def test_a_car_that_starts_during_a_sale_does_not_flip_the_battery():
+    """14 Dec 2026: the car, on spare power only, started about 50 s after each sale began and paused about 45 s after
+    the battery turned to charging: 15 changes in 15 minutes."""
+    eng = EngineV2(V2Settings(charge_max_import_p=15.0, arbitrage=True, swing=True))
+    assert step(eng, 100, CHEAP, car=False, soc=96.0).mode.mode == EXPORT
+    modes = [step(eng, 100 + 60 * i, CHEAP, car=i % 2 == 1, soc=90.0).mode.mode for i in range(1, 7)]
+    assert modes == [EXPORT] * 6
+    down = [step(eng, 500 + 60 * i, CHEAP, soc=14.0).mode.mode for i in range(60)]   # the reading falls, filtered
+    turn = down.index(CHARGE)                                            # the bottom: charge, and stay charging
+    assert down[:turn] == [EXPORT] * turn and down[turn:] == [CHARGE] * (60 - turn)
+    assert [step(eng, 4100 + 60 * i, CHEAP, car=i % 2 == 0, soc=30.0).mode.mode for i in range(4)] == [CHARGE] * 4

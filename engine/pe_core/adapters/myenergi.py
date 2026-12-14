@@ -61,6 +61,11 @@ class ZappiCharger:
         """The charger reports the charge complete (car full) while the car is plugged in and not charging."""
         return plug_state == PLUGGED_IN and "complet" in str(status or "").lower()
 
+    @staticmethod
+    def boosting(status: str | None) -> bool:
+        """The charger is charging because it was told to (a boost or a smart slot), not from spare power."""
+        return "boost" in str(status or "").lower()
+
     def state(self, ha: HomeAssistant) -> EVState:
         if self.role_entity is None:
             raise RuntimeError("ZappiCharger needs a role_entity function to read through Home Assistant")

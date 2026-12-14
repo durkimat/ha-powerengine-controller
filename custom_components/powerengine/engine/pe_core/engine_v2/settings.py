@@ -94,6 +94,11 @@ SETTINGS: dict[str, tuple] = {
     "swing_night_soc": ("number", 92, 0, 100, "%", "Swing: bottom level at 06:00 after the night",
                         "Overnight the bottom level rises from the 23:00 level to this one. 0: it stays at the 23:00 "
                         "level."),
+    "swing_sells_to_car": ("bool", True, None, None, "", "Swing: a sale carries on if the car starts",
+                           "In cheap time, a car that starts charging during a sale may take what is sold; the battery "
+                           "charges at the bottom level as usual. A car the charger says it is boosting is different: "
+                           "the battery charges with it. Off: any car charging ends the sale, which can flip back and "
+                           "forth with a charger that takes spare power."),
     "price_wait_s": ("int", 0, 0, 600, "s", "Wait before believing cheap time has ended",
                      "At a half-hour that follows a cheap one, a dear price counts only after this long: smart slots "
                      "are often listed again a few minutes late. 150 suits a check for new slots every 3 minutes. "
@@ -142,7 +147,8 @@ SECTIONS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
       "slot_odds_pct")),
     ("trading", "Trading", ("switch_cost_p", "wear_p")),
     ("cheap", "Cheap time",
-     ("swing", "swing_top_soc", "swing_start_soc", "swing_end_soc", "swing_night_soc", "price_wait_s")),
+     ("swing", "swing_top_soc", "swing_start_soc", "swing_end_soc", "swing_night_soc", "swing_sells_to_car",
+      "price_wait_s")),
     ("forecast", "Forecast", ("forecast_caution", "learn")),
     ("advanced", "Advanced",
      ("hard_floor_margin_pct", "learn_soc_offset", "scenario_half_life_days", "scenario_prior_days",
@@ -191,6 +197,7 @@ class V2Settings:
     swing_start_soc: float = 80
     swing_end_soc: float = 30
     swing_night_soc: float = 92
+    swing_sells_to_car: bool = True
     price_wait_s: int = 0
     forecast_caution: str = "balanced"
     learn: bool = True
