@@ -2,6 +2,19 @@
 
 Every release lists **Behaviour changes** (anything that changes what PowerEngine does to your system) first.
 
+## 0.9.264 (beta)
+
+### Behaviour changes
+
+New dashboard, the Today chart only. Nothing about how the battery is controlled changes.
+
+- The boxes above the chart are gone. Each figure now sits beside its line, where the cursor meets it, as on the engine
+  timeline. The cursor starts at now; tap or move over the chart to read another time.
+- The import price is drawn as see-through bars behind the battery level, on the same scale: 1p is 1%. The separate price
+  strip is gone.
+- On the clock the price is now in the outer ring with the battery (it was a thin coloured line), and the clock has the same
+  labels.
+
 ## 0.9.263 (beta)
 
 ### Behaviour changes
