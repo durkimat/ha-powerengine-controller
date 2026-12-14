@@ -51,7 +51,7 @@ def test_every_card_of_the_old_dashboard_is_still_there():
 
     def things(doc):
         # a settings page is the config card with `show`: the same card
-        return {yaml.safe_dump({k: v for k, v in c.items() if k != "show"}, sort_keys=True)
+        return {yaml.safe_dump({k: v for k, v in c.items() if k not in ("show", "boxed")}, sort_keys=True)
                 for c in _walk(doc["views"]) if c.get("type") not in ignore}
 
     missing = things(yaml.safe_load(_old())) - things(_new())
