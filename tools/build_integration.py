@@ -33,9 +33,10 @@ ROOT = Path(__file__).resolve().parents[1]
 INTEGRATION = ROOT / "custom_components" / "powerengine"
 APP = ROOT / "engine"
 CARD = ROOT / "card" / "ha-powerengine-card.js"
-# the new dashboard's cards, joined on to the card in this order inside one function (picture.js and picture-life.js
-# are two halves of one function, so they must stay together)
-CARD_PARTS = ("menu.js", "page.js", "picture.js", "picture-life.js", "now.js", "today.js", "money.js")
+# the new dashboard's cards, joined on to the card in this order inside one function (picture.js, picture-acts.js and
+# picture-life.js are three parts of one function, so they must stay together)
+CARD_PARTS = ("menu.js", "page.js", "picture.js", "picture-acts.js", "picture-life.js", "now.js", "today.js",
+              "money.js")
 VENDOR = ("three.min.js", "three.LICENSE")          # third-party files served beside the card (card/vendor/)
 SHARED = ("protocol.py", "host_server.py")          # copied from pe_core into the integration package
 IGNORE = shutil.ignore_patterns("__pycache__", "*.pyc", ".pytest_cache")

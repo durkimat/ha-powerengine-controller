@@ -152,9 +152,10 @@ class PowerEngineNowCard extends (typeof HTMLElement !== "undefined" ? HTMLEleme
     this.shadowRoot.innerHTML = `<style>${PE_NOW_CSS}</style><ha-card>
       <div class="head"><div class="state"><i></i><span></span></div><div class="sub doing"></div><div class="sub why"></div></div>
       <div class="stage"></div><div class="flat" hidden></div><div class="price"></div>
-      <div class="opts"><button class="pic"></button><button class="wild"></button></div></ha-card>`;
+      <div class="opts"><button class="more">Surprise me</button><button class="pic"></button><button class="wild"></button></div></ha-card>`;
     this.shadowRoot.querySelector(".pic").addEventListener("click", () => { peStore(PE_PICTURE_KEY, !peStored(PE_PICTURE_KEY)); this._show(); });
     this.shadowRoot.querySelector(".wild").addEventListener("click", () => { peStore(PE_VISITORS_KEY, !peStored(PE_VISITORS_KEY)); this._show(); });
+    this.shadowRoot.querySelector(".more").addEventListener("click", () => { if (pePicture) pePicture.surprise(); });
     this._key = "";
   }
 
@@ -195,6 +196,7 @@ class PowerEngineNowCard extends (typeof HTMLElement !== "undefined" ? HTMLEleme
     root.querySelector(".pic").textContent = on ? "Hide picture" : "Show picture";
     root.querySelector(".wild").textContent = peStored(PE_VISITORS_KEY) ? "Wildlife: on" : "Wildlife: off";
     root.querySelector(".wild").hidden = !on;
+    root.querySelector(".more").hidden = !on || !peStored(PE_VISITORS_KEY) || this._still();
     root.querySelector(".flat").hidden = on;
     this._key = "";
     if (!on) {
