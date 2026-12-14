@@ -2,6 +2,19 @@
 
 Every release lists **Behaviour changes** (anything that changes what PowerEngine does to your system) first.
 
+## 0.9.265 (beta)
+
+### Behaviour changes
+
+New dashboard, the picture of the house only. Nothing about how the battery is controlled changes.
+
+- Twenty more things happen in the picture: people moving from room to room after dark, a window cleaner, a kitchen disco, a
+  cat on the roof, an owl, a fox, frogs, a snail, a kite, a delivery, visitors from space, Father Christmas in December,
+  and more. Some only come at night, in the rain or at certain hours.
+- A "Surprise me" button under the picture plays them one after another, whatever the time or weather.
+- The end walls of the house have two windows on each floor instead of one, and each window now has its own light.
+- With more to choose from, the same thing takes longer to come round again.
+
 ## 0.9.264 (beta)
 
 ### Behaviour changes

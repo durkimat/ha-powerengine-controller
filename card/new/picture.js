@@ -53,7 +53,7 @@ function build(){
  /* the house and everything that turns with it: front (+z) faces the way the panels face */
  HOUSE = new T.Group(); SC3.add(HOUSE);
  const wall = mat("#efe6d8"), brick = mat("#b0644c"), trim = mat("#ffffff"), roof = mat("#4a5262"), stone = mat("#cbc4b8");
- FIXED.glass = mat("#5d7f9e", {roughness:.25, metalness:.1, emissive:"#ffc56b", emissiveIntensity:0});
+ FIXED.panes = []; FIXED.night = 0;                             // each window has its own light (picture-acts.js)
  const WD = 8, DP = 6.2, H1 = 5.3, P40 = rad(40), rise = DP/2*Math.tan(P40);
  BLD = new T.Group(); BLD.scale.setScalar(BS); BLD.position.set(BX,0,BZ); HOUSE.add(BLD);
  soft(BLD, WD+.2, .5, DP+.2, stone, 0,0,0);
@@ -80,10 +80,11 @@ function build(){
  for (const x of [2.5,2.9]) add(BLD, new T.CylinderGeometry(.13,.16,.4,10), mat("#c5784f"), x, top+rise+1.38, -.9);
  /* windows: frame, glass, bar, sill */
  const win = (x,y,z,ry,w=1.35,h=1.25) => { const g = new T.Group(); g.position.set(x,y,z); g.rotation.y = ry; BLD.add(g);
-  add(g, new T.BoxGeometry(w+.18,h+.18,.1), trim, 0,0,.01); add(g, new T.BoxGeometry(w,h,.06), FIXED.glass, 0,0,.06, false);
+  add(g, new T.BoxGeometry(w+.18,h+.18,.1), trim, 0,0,.01); const glass = mat("#5d7f9e", {roughness:.25, metalness:.1, emissive:"#ffc56b", emissiveIntensity:0}); FIXED.panes.push({g, m:glass, w, h, lit:1});
+  add(g, new T.BoxGeometry(w,h,.06), glass, 0,0,.06, false);
   add(g, new T.BoxGeometry(.07,h,.04), trim, 0,0,.1, false); add(g, new T.BoxGeometry(w+.32,.12,.28), stone, 0,-h/2-.12,.1); };
  for (const [z,ry] of [[DP/2,0],[-DP/2,Math.PI]]) { for (const x of [-2.5,0,2.5]) win(x,4.1,z,ry, x===0?.9:1.4); win(-2.4,1.5,z,ry,1.7); win(2.4,1.5,z,ry,1.7); }
- for (const [x,ry] of [[WD/2,Math.PI/2],[-WD/2,-Math.PI/2]]) { win(x,4.1,0,ry,1.1); win(x,1.5,.6,ry,1.1); }
+ for (const [x,ry] of [[WD/2,Math.PI/2],[-WD/2,-Math.PI/2]]) for (const z of [-1.35,1.35]) { win(x,4.1,z,ry,1.05); win(x,1.5,z,ry,1.05); }
  /* door and porch */
  soft(BLD, 1.3, 2.3, .14, trim, 0,.2, DP/2+.02, .03); soft(BLD, 1.05, 2.15, .14, mat("#2c6c7e"), 0,.2, DP/2+.07, .03);
  add(BLD, new T.SphereGeometry(.07,8,8), mat("#e8c56a",{metalness:.6}), .32,1.3,DP/2+.17);
@@ -255,7 +256,7 @@ function update(){
  FIXED.sun.intensity = up ? .5+2.1*Math.min(1,sun.el/14)*dim : .55;
  FIXED.hemi.intensity = 1.35+.35*day; FIXED.hemi.color.copy(lerpC("#5a6ea8", w==="Clear"?"#dcecff":"#d5dbe4", day));
  FIXED.grass.color.copy(lerpC("#86b56a","#7e9a78", w==="Clear"?0:.7));
- FIXED.glass.emissiveIntensity = night*.95;
+ FIXED.night = night; FIXED.panes.forEach(p => p.m.emissiveIntensity = night*.95*p.lit);
  FIXED.dinoEyes.emissiveIntensity = night*.9; FIXED.dinoSkin.emissiveIntensity = night*.22;
  FIXED.panel.emissiveIntensity = Math.min(1,n.solar/4)*.55;
  FIXED.steel.emissiveIntensity = night*.35;

@@ -61,7 +61,7 @@ test("weather", () => {
 
 test("the joined card parses as one script", () => {
   const dir = path.join(__dirname, "..", "new");
-  const parts = ["menu.js", "picture.js", "picture-life.js", "now.js", "today.js", "money.js"].map((f) => fs.readFileSync(path.join(dir, f), "utf8"));
+  const parts = ["menu.js", "picture.js", "picture-acts.js", "picture-life.js", "now.js", "today.js", "money.js"].map((f) => fs.readFileSync(path.join(dir, f), "utf8"));
   assert.doesNotThrow(() => new Function(`(() => {\n${parts.join("")}})();`));
 });
 
@@ -141,4 +141,14 @@ test("today: price is drawn behind the battery at 1p to 1%, on both views", () =
   assert.match(tl, /height="100\.0"/, "a price over 100p stops at the top");
   assert.match(tl, />price 25p</);
   assert.match(today.peClock(rows, 0, null, "Power", 15), />price 25p</);
+});
+
+test("picture: there are twenty more visitors, each with a time to come and a way to be made", () => {
+  const src = fs.readFileSync(path.join(__dirname, "../new/picture-acts.js"), "utf8");
+  const acts = new Function("BS", "BX", "BZ", `${src}\nreturn MORE_ACTS;`)(0.72, -0.77, -0.64);
+  assert.equal(Object.keys(acts).length, 20);
+  for (const [name, a] of Object.entries(acts)) {
+    assert.equal(typeof a.when, "function", name);
+    assert.equal(typeof a.make, "function", name);
+  }
 });

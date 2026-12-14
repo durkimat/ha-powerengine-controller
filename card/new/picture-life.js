@@ -3,7 +3,7 @@ const between = (a,b) => a + Math.random()*(b-a), oneOf = a => a[Math.floor(Math
 let LIFE = null, act = null, nextAct = 6, recent = [], asked = 0;
 const M = {};
 const lm = (c,o) => M[c] || (M[c] = mat(c,o));
-function buildLife(){ LIFE = new T.Group(); HOUSE.add(LIFE); }
+function buildLife(){ LIFE = new T.Group(); HOUSE.add(LIFE); Object.assign(ACTS, MORE_ACTS); }
 const ball = (p,c,x,y,z,rx,ry=rx,rz=rx) => { const o = add(p, new T.IcosahedronGeometry(1,2), lm(c), x,y,z); o.scale.set(rx,ry,rz); return o; };
 const stick = (p,c,a,b,r) => strut(p,a,b,r,lm(c));
 const group = (p,x=0,y=0,z=0) => { const g = new T.Group(); g.position.set(x,y,z); (p||LIFE).add(g); return g; };
@@ -72,7 +72,7 @@ let dino = null;                                                  // {spot, path
 function dinoStep(dt){
  const d = FIXED.dino, want = nightSpot();
  if (!dino) { const [x,z,r] = DEN[want]; d.position.set(x,0,z); d.rotation.y = r; dino = {spot:want, path:null, gone:0, clock:0}; return; }
- if (act && act.name==="topiary") return;
+ if (act && (act.name==="topiary" || ACTS[act.name].dino)) return;       // something else has hold of it
  if (want!==dino.spot && !dino.path) { const [x,z] = DEN[want];     // along the strip in front of the house
    dino.path = route([[d.position.x,d.position.z],[d.position.x,4.2],[x,4.2],[x,z]]); dino.gone = 0; dino.v = 0; dino.spot = want; }
  if (!dt) return;
@@ -180,10 +180,12 @@ const ACTS = {
      leaves.forEach(l => { if (l.position.y>.04) { l.position.y -= dt*1.1; l.rotation.y += dt*5; l.position.x += Math.sin(t*4+l.position.z)*dt*.4; } });
      if (t>7) { leaves.forEach(gone); return false; } return true; }; }},
 };
-const conditions = () => ({day: sunAt(world.t).el > -2, rain: world.weather==="Rain"});
-function start(name){ if (act) endAct(); const step = ACTS[name].make(); act = {name, step, t:0}; recent = [name, ...recent].slice(0,3); }
+const conditions = () => ({day: sunAt(world.t).el > -2, dark: sunAt(world.t).el <= -2, rain: world.weather==="Rain", hour: world.t, month: new Date().getMonth()});
+function start(name){ if (act) endAct(); const step = ACTS[name].make(); act = {name, step, t:0}; recent = [name, ...recent].slice(0,10); }
 function endAct(){ let t = act.t, guard = 0; while (act.step(t += .5, .5) && guard++<400); act = null; }         // run it to the end, so it tidies itself away
-function surprise(){ const e = conditions(), list = Object.keys(ACTS).filter(k => ACTS[k].when(e)); start(list[asked++ % list.length]); }
+/* asked for: every act in turn, newest first, whatever the time or weather (the topiary ones wait until it is at home) */
+function surprise(){ const list = [...Object.keys(MORE_ACTS), ...Object.keys(ACTS).filter(k => !MORE_ACTS[k])].filter(k => !(ACTS[k].dino || k==="birds") || dinoHome());
+ const name = list[asked++ % list.length]; start(name); return name; }
 function life(dt){
  if (!LIFE) return;
  dinoStep(dt);
