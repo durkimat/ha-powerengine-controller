@@ -122,7 +122,8 @@ def build(views: list[dict]) -> list[dict]:
         head = _title(cards, "")
         for card in cards:
             if card.get("type") in _MODE:
-                mode.append(card)
+                # the pause row has no box of its own; here it sits among boxed cards
+                mode.append({**card, "boxed": True} if card["type"] == _MODE[0] else card)
             elif head == "Activity":
                 activity.append(card)
             elif head in ("Now", "Energy flow"):

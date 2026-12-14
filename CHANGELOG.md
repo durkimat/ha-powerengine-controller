@@ -2,6 +2,14 @@
 
 Every release lists **Behaviour changes** (anything that changes what PowerEngine does to your system) first.
 
+## 0.9.263 (beta)
+
+### Behaviour changes
+
+No change to planning, control or cost figures. Reload the page after updating.
+
+On the new dashboard's Now page, the "Power Engine" row with the pause switch is now in a box like the cards around it.
+
 ## 0.9.262 (beta)
 
 ### Behaviour changes

@@ -7,7 +7,7 @@
  * an HA event; the app validates, writes config.yaml (with a backup) and
  * reports the result.
  */
-const CARD_VERSION = "0.9.262";
+const CARD_VERSION = "0.9.263";
 const VERSION_SENSOR = "sensor.pe_diag_version";
 const MODE_SENSOR = "sensor.pe_state_operation_mode";
 const CATALOGUE_SENSOR = "sensor.pe_map_catalogue";
@@ -2195,7 +2195,7 @@ class PowerEngineConfigCard extends (typeof HTMLElement !== "undefined" ? HTMLEl
 
 /* ------------------------------------------------------------ toggle card
  * A small, discreet header row for PowerEngine dashboards: an optional title on the left and a compact switch
- * on the right. No card box. Used for the Costs tab's number alignment.
+ * on the right. No card box unless `boxed`. Used for the Costs tab's number alignment.
  *   type: custom:powerengine-toggle-card
  *   title: Costs
  *   entity: switch.pe_ui_right_align
@@ -2235,6 +2235,8 @@ class PowerEngineToggleCard extends (typeof HTMLElement !== "undefined" ? HTMLEl
           .ctl { display: inline-flex; align-items: center; gap: 6px; padding: 2px 4px 2px 8px; border-radius: 16px;
                  color: var(--secondary-text-color); font-size: .9em; cursor: pointer; user-select: none; }
           .ctl:hover { background: var(--secondary-background-color); }
+          ha-card { display: block; padding: 6px 12px 6px 16px; }
+          ha-card .title { font-size: 16px; font-weight: 600; }
           ha-icon { --mdc-icon-size: 18px; }
           .tools { display: inline-flex; gap: 14px; font-size: .85em; margin-right: auto; }
           .tools button { font: inherit; background: none; border: 0; padding: 0; cursor: pointer; color: var(--primary-color); }
@@ -2245,9 +2247,9 @@ class PowerEngineToggleCard extends (typeof HTMLElement !== "undefined" ? HTMLEl
           .sw.on { background: var(--primary-color); }
           .sw.on::after { left: 16px; }
         </style>
-        <div class="bar"><span class="title"></span>${c.tools ? '<span class="tools"><button data-open="1">Expand all</button><button data-open="0">Collapse all</button></span>' : ""}
+        ${c.boxed ? "<ha-card>" : ""}<div class="bar"><span class="title"></span>${c.tools ? '<span class="tools"><button data-open="1">Expand all</button><button data-open="0">Collapse all</button></span>' : ""}
           <span class="ctl" role="switch" tabindex="0"><ha-icon></ha-icon><span class="name"></span><span class="sw"></span></span>
-        </div>`;
+        </div>${c.boxed ? "</ha-card>" : ""}`;
       this.shadowRoot.querySelectorAll(".tools button").forEach((b) => b.addEventListener("click", () =>
         window.dispatchEvent(new CustomEvent(SECTIONS_EVENT, { detail: { open: b.dataset.open === "1" } }))));
       const ctl = this.shadowRoot.querySelector(".ctl");
