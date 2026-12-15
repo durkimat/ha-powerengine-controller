@@ -261,7 +261,7 @@ class PowerEngineNowCard extends (typeof HTMLElement !== "undefined" ? HTMLEleme
   _flat(r) {
     const box = this.shadowRoot.querySelector(".flat");
     box.textContent = "";
-    const kw = (v) => (v === null ? "?" : `${Math.abs(v).toFixed(1)} kW`);
+    const kw = (v) => (v === null ? "?" : Math.abs(v) < 0.08 ? `${Math.round(Math.abs(v) * 1000)} W` : `${Math.abs(v).toFixed(1)} kW`);
     const tiles = [
       this._config.solar === false ? null : ["solar", "Solar", kw(r.solar)],
       ["home", "Home", kw(r.home)],

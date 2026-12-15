@@ -2,6 +2,15 @@
 
 Every release lists **Behaviour changes** (anything that changes what PowerEngine does to your system) first.
 
+## 0.9.269 (beta)
+
+### Behaviour changes
+
+New dashboard picture only. Nothing about how the battery is controlled changes.
+
+- The picture of the house now shows small readings in watts. A solar output below 80 W (a dull December afternoon: 29 W)
+  was drawn as a dash, while the old dashboard showed the number. The moving dots still start at 80 W.
+
 ## 0.9.268 (beta)
 
 ### Behaviour changes
