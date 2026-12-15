@@ -1977,7 +1977,8 @@ class Engine:
             day = now.astimezone(tz).date()
             plan = getattr(self, "plan", None)
             view = today_view(self.costbook.day_records(day), plan.slots if plan else [], now, tz)
-            if self._today_earliest[0] != day or self._today_earliest[1] >= day.isoformat():   # again until there is an older day
+            first = self._today_earliest
+            if first[0] != day or first[1] >= day.isoformat():       # read again until an older day exists
                 recorded = self.costbook.recorded_days()
                 self._today_earliest = (day, recorded[0] if recorded else day.isoformat())
             view["earliest"] = min(self._today_earliest[1], day.isoformat())     # for the day stepper
