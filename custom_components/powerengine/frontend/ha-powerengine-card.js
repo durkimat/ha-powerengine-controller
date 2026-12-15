@@ -10135,7 +10135,7 @@ const FACING = { get home() { return env.facing; } };
 const at = () => ({ ...env.read(), act: "x" }), socAt = () => env.read().soc;
 const sunAt = (t) => env.sunAt(t);
 const AN = { x: ["", "#2fc98a"] };
-const kw = (v) => (v === null || v === undefined ? "?" : Math.abs(v) < 0.08 ? "–" : `${Math.abs(v).toFixed(1)} kW`);
+const kw = (v) => (v === null || v === undefined ? "?" : Math.abs(v) < 0.005 ? "–" : Math.abs(v) < 0.08 ? `${Math.round(Math.abs(v) * 1000)} W` : `${Math.abs(v).toFixed(1)} kW`);
 const hhmm = (h) => `${String(Math.floor(h) % 24).padStart(2, "0")}:${String(Math.floor((h % 1) * 60)).padStart(2, "0")}`;
 const mix = (a, b, k) => "#" + [1, 3, 5].map((i) => Math.round(parseInt(a.substr(i, 2), 16) * (1 - k) + parseInt(b.substr(i, 2), 16) * k).toString(16).padStart(2, "0")).join("");
 /* ---------- the picture: one matte "scale model" style, lit by the real sun ---------- */
@@ -11421,7 +11421,7 @@ class PowerEngineNowCard extends (typeof HTMLElement !== "undefined" ? HTMLEleme
   _flat(r) {
     const box = this.shadowRoot.querySelector(".flat");
     box.textContent = "";
-    const kw = (v) => (v === null ? "?" : `${Math.abs(v).toFixed(1)} kW`);
+    const kw = (v) => (v === null ? "?" : Math.abs(v) < 0.08 ? `${Math.round(Math.abs(v) * 1000)} W` : `${Math.abs(v).toFixed(1)} kW`);
     const tiles = [
       this._config.solar === false ? null : ["solar", "Solar", kw(r.solar)],
       ["home", "Home", kw(r.home)],

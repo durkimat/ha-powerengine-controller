@@ -190,3 +190,14 @@ test("a day that is over has no now line and nothing planned", () => {
   assert.doesNotMatch(t.peTimeline(rows, 47, null, true), /class="now"/);
   assert.doesNotMatch(t.peClock(rows, 47, null, "Power", 15, true), /class="now"/);
 });
+
+test("the picture shows a small reading in watts, not as nothing", () => {
+  const src = require("fs").readFileSync(require("path").join(__dirname, "../new/picture.js"), "utf8");
+  const line = src.split("\n").find((l) => l.startsWith("const kw = "));
+  const kw = new Function(`${line}; return kw;`)();
+  assert.equal(kw(0.029), "29 W");
+  assert.equal(kw(-0.05), "50 W");
+  assert.equal(kw(0.002), "–");
+  assert.equal(kw(1.26), "1.3 kW");
+  assert.equal(kw(null), "?");
+});
