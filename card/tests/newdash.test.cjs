@@ -160,3 +160,33 @@ test("a flat tile on a page is never narrower than half, as in a section", () =>
   assert.equal(peSpan({ type: "tile", vertical: true, grid_options: { columns: 3 } }), 3);
   assert.equal(peSpan({ type: "custom:powerengine-toggle-card", grid_options: { columns: 3 } }), 3);
 });
+
+test("the Today chart's day stepper asks only for days the app has", () => {
+  const t = require("../new/today.js");
+  assert.deepEqual(t.peDayPayload("2026-12-14", "2026-11-01", "2026-12-15"),
+    { type: "fire_event", event_type: "pe_today_day", event_data: { date: "2026-12-14" } });
+  assert.equal(t.peDayPayload("2026-10-31", "2026-11-01", "2026-12-15"), null);       // before the first record
+  assert.equal(t.peDayPayload("2026-12-16", "2026-11-01", "2026-12-15"), null);       // after today
+  assert.equal(t.peDayPayload("14 Dec", "2026-11-01", "2026-12-15"), null);
+  assert.equal(t.peShiftDay("2026-12-15", -1, "2026-11-01", "2026-12-15"), "2026-12-14");
+  assert.equal(t.peShiftDay("2026-12-15", 1, "2026-11-01", "2026-12-15"), null);
+  assert.equal(t.peShiftDay("2026-11-01", -1, "2026-11-01", "2026-12-15"), null);
+  assert.equal(t.peShiftDay("2026-10-25", 1, "2026-10-01", "2026-12-15"), "2026-10-26");   // across a clock change
+});
+
+test("days are named as people say them", () => {
+  const { peDayLabel } = require("../new/today.js");
+  assert.equal(peDayLabel("2026-12-15", "2026-12-15"), "Today");
+  assert.equal(peDayLabel("2026-12-14", "2026-12-15"), "Yesterday");
+  assert.equal(peDayLabel("2026-12-12", "2026-12-15"), "Sat 12 Dec");
+  assert.equal(peDayLabel("2026-12-15", "2026-12-15", true), "Tue 15 Dec");
+  assert.equal(peDayLabel("2025-12-12", "2026-12-15"), "Fri 12 Dec 2025");
+});
+
+test("a day that is over has no now line and nothing planned", () => {
+  const t = require("../new/today.js");
+  const rows = Array.from({ length: 48 }, (_, i) => ({ i, soc: 50, solar: 0, house: 1, car: 0, grid: 1, price: 7, act: "self_use" }));
+  assert.match(t.peTimeline(rows, 47, null, false), /class="now"/);
+  assert.doesNotMatch(t.peTimeline(rows, 47, null, true), /class="now"/);
+  assert.doesNotMatch(t.peClock(rows, 47, null, "Power", 15, true), /class="now"/);
+});

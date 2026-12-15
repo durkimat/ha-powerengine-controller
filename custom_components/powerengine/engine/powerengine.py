@@ -204,6 +204,7 @@ DEMO_EVENT, DEMO_RESULT_EVENT = "pe_demo", "pe_demo_result"
 OVERRIDE_EVENT, OVERRIDE_RESULT_EVENT = "pe_override", "pe_override_result"
 HISTORY_DAY_EVENT = "pe_history_day"
 V2_HISTORY_DAY_EVENT = "pe_v2_history_day"
+TODAY_DAY_EVENT = "pe_today_day"                     # the new dashboard's Today chart asks for an earlier day
 # the Config page's test announcement (admin only)
 ALEXA_TEST_EVENT, ALEXA_TEST_RESULT_EVENT = "pe_alexa_test", "pe_alexa_test_result"
 # a message from elsewhere, and the Config page's test of a notification channel
@@ -329,6 +330,9 @@ class Engine:
         self._last_checks = None
         self._published = {}
         self._decision, self._since = None, None
+        self._today_date = None                              # an earlier day asked for by the Today chart (None: today)
+        self._today_day_sent = None                          # the day sensor.pe_state_today_day already shows
+        self._today_earliest = (None, None)                  # (today, the oldest recorded day), read once a day
         self._v2, self._v2_lock, self._v2_saved = None, threading.Lock(), None     # engine v2 (_engine_v2)
         self._v2_cache, self._v2_learned_sig = {}, None
         self._no_data_since = None                 # when the readings last went missing (see DATA_GAP_GRACE_S)
@@ -440,6 +444,7 @@ class Engine:
         self.host.on_event(self._on_override, OVERRIDE_EVENT)
         self._history_date = None                            # a day picked with the card's date picker (Plan history)
         self.host.on_event(self._on_history_day, HISTORY_DAY_EVENT)
+        self.host.on_event(self._on_today_day, TODAY_DAY_EVENT)
         self._v2_history_date = None                         # a day picked on the Engine v2 page's history
         self._flows_cache = {}                               # day -> (grid flows, when read): the history's real timing
         self.host.on_event(self._on_v2_history_day, V2_HISTORY_DAY_EVENT)
@@ -1972,9 +1977,33 @@ class Engine:
             day = now.astimezone(tz).date()
             plan = getattr(self, "plan", None)
             view = today_view(self.costbook.day_records(day), plan.slots if plan else [], now, tz)
+            if self._today_earliest[0] != day or self._today_earliest[1] >= day.isoformat():   # again until there is an older day
+                recorded = self.costbook.recorded_days()
+                self._today_earliest = (day, recorded[0] if recorded else day.isoformat())
+            view["earliest"] = min(self._today_earliest[1], day.isoformat())     # for the day stepper
             self._publish_if_changed("state_today", day.isoformat(), view)
+            asked = self._today_date
+            if asked is not None and asked < day and self._today_day_sent != asked:
+                self._publish_if_changed("state_today_day", asked.isoformat(),
+                                         today_view(self.costbook.day_records(asked), [], now, tz, asked))
+                self._today_day_sent = asked
         except Exception as err:
             self._warn_daily("today_view", f"Could not build today's chart: {err!r}")
+
+    def _on_today_day(self, event_name, data, kwargs):
+        """The Today chart's day stepper (pe_today_day {date}): publish that day on sensor.pe_state_today_day. Today
+        itself (or later) means no earlier day is wanted."""
+        if event_name != TODAY_DAY_EVENT or self.costbook is None:
+            return
+        try:
+            day = date.fromisoformat(str((data or {}).get("date")))
+        except ValueError:
+            return
+        today = datetime.now(timezone.utc).astimezone(self.tz or timezone.utc).date()
+        if day < today - timedelta(days=KEEP_DAYS):
+            return
+        self._today_date = day if day < today else None
+        self._publish_today()
 
     def _snapshot_plan(self, now):
         """Keep the first plan of each local day (Health tab accuracy), and the first plan of each hour (Plan
