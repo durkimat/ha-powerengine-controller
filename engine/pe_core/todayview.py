@@ -24,11 +24,14 @@ def _r(value, places=2):
     return None if value is None else round(value, places)
 
 
-def today_view(records: list[dict], slots, now: datetime, tz) -> dict:
-    """`records` are the day's half-hour records (costbook.day_records), `slots` the plan's PlanSlots."""
-    day = now.astimezone(tz).date()
+def today_view(records: list[dict], slots, now: datetime, tz, day: date | None = None) -> dict:
+    """`records` are the day's half-hour records (costbook.day_records), `slots` the plan's PlanSlots. `day`: an earlier
+    day to show instead (every half-hour is over, so it is all recorded and there is no plan); `past` says so."""
+    today = now.astimezone(tz).date()
+    past = day is not None and day < today
+    day = day if past else today
     start, n = day_bounds(day, tz)
-    current = int((now - start).total_seconds() // 1800)
+    current = n if past else int((now - start).total_seconds() // 1800)
     out: dict = {k: [None] * n for k in KEYS}
 
     def index(when: datetime) -> int | None:
@@ -49,7 +52,7 @@ def today_view(records: list[dict], slots, now: datetime, tz) -> dict:
         out["grid"][i] = _r((rec.get("grid_import") or 0.0) - (rec.get("grid_export") or 0.0))
         out["price"][i] = None if rate is None else round(rate * 100, 2)
         out["act"][i] = rec.get("cmd_main") or rec.get("cmd")     # a half-hour with a change: what ran longest
-    for ps in slots or []:
+    for ps in [] if past else slots or []:
         i = index(ps.slot.start)
         if i is None or i < current:
             continue
@@ -61,4 +64,4 @@ def today_view(records: list[dict], slots, now: datetime, tz) -> dict:
         out["price"][i] = None if price is None else round(price * 100, 2)
         out["act"][i] = ps.action
     return {"date": day.isoformat(), "start": start.astimezone(tz).isoformat(timespec="seconds"),
-            "now": max(0, min(n - 1, current)), **out}
+            "now": max(0, min(n - 1, current)), **({"past": True} if past else {}), **out}

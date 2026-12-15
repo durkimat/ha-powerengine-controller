@@ -1,6 +1,6 @@
 """Today's half-hours for the new dashboard (pe_core/todayview.py)."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
@@ -61,3 +61,12 @@ def test_a_half_hour_keeps_how_long_each_action_ran():
 def test_days_when_the_clocks_change():
     assert day_bounds(datetime(2026, 3, 29).date(), UK)[1] == 46
     assert day_bounds(datetime(2026, 10, 25).date(), UK)[1] == 50
+
+
+def test_an_earlier_day_is_all_recorded_with_no_plan_and_no_now():
+    now = datetime(2026, 12, 15, 12, 10, tzinfo=timezone.utc)
+    view = today_view([_rec(8), _rec(46)], [_slot(30)], now, UK, date(2026, 12, 13))
+    assert view["date"] == "2026-12-13" and view["past"] is True and view["now"] == 47
+    assert view["soc"][8] is not None and view["soc"][46] is not None and view["soc"][30] is None   # no plan
+    assert "past" not in today_view([_rec(8)], [], now, UK)
+    assert today_view([], [], now, UK, date(2026, 12, 16))["date"] == "2026-12-15"       # a later day is today
