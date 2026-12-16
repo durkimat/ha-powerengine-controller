@@ -2,6 +2,16 @@
 
 Every release lists **Behaviour changes** (anything that changes what PowerEngine does to your system) first.
 
+## 0.9.270 (beta)
+
+### Behaviour changes
+
+Wording only. Nothing about how the battery is controlled changes.
+
+- The free power and grid event tiles now say which day when it is not today: "Tomorrow 08:00" or "25 Dec, 08:00".
+  A free session booked for Christmas Day showed as "From 08:00", which read as this morning or tomorrow. The status
+  sentence says the day too.
+
 ## 0.9.269 (beta)
 
 ### Behaviour changes
