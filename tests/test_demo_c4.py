@@ -124,13 +124,13 @@ def test_an_event_shows_only_on_days_whose_pack_rows_have_the_flag_at_the_record
     end = (last + 1) * 30
     assert local(start_state) == f"{first // 2:02d}:{first % 2 * 30:02d}"
     assert local(end_state) == f"{end // 60 % 24:02d}:{end % 60:02d}"
-    assert app.states["sensor.pe_state_axle"]["state"].startswith("Event at ")
+    assert app.states["sensor.pe_state_axle"]["state"].startswith(("Event at ", "Tomorrow "))
 
 
 def test_switching_day_changes_the_world_and_what_the_app_says_about_events(make):
     app = start(make, "sunny")
     assert app._demo_world().day == "sunny" and app.states["sensor.pe_state_axle"]["state"] == "Event at 18:00"
-    for day, event in (("dull", "No event"), ("axle", "Event at 06:30"), ("car", "No event"),
+    for day, event in (("dull", "No event"), ("axle", "Tomorrow 06:30"), ("car", "No event"),
                        ("sunny", "Event at 18:00")):
         send(app, action="day", day=day)
         Clock.now = AT_1640

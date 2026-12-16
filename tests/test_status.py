@@ -53,3 +53,17 @@ def test_decision_leads_the_summary():
     assert text.startswith("PASSIVE. Would self-use: nothing better to do at 30.28p")
     out = entity_states(r, PASSIVE, BST, d, since="17:50")
     assert out["state_decision"][0] == "self_use" and out["state_decision"][1]["since"] == "17:50"
+
+
+def test_an_event_on_a_later_day_says_which_day():
+    from datetime import timedelta
+
+    from pe_core.status import _on, _tile
+    now = NOW.astimezone(BST).replace(hour=12, minute=0)
+    today, tomorrow = now.replace(hour=18), now.replace(hour=8) + timedelta(days=1)
+    later = now.replace(hour=8) + timedelta(days=9)
+    day = f"{later.day} {later:%b}"
+    assert _tile(today, now, BST, "From") == "From 18:00"
+    assert _tile(tomorrow, now, BST, "From") == "Tomorrow 08:00"
+    assert _tile(later, now, BST, "Event at") == f"{day}, 08:00"
+    assert (_on(today, now, BST), _on(tomorrow, now, BST), _on(later, now, BST)) == ("", " tomorrow", f" on {day}")

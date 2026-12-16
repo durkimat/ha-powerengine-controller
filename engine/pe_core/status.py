@@ -31,6 +31,27 @@ def hhmm(t: datetime, tz: tzinfo | None) -> str:
     return (t.astimezone(tz) if tz else t).strftime("%H:%M")
 
 
+def day_of(t: datetime, now: datetime, tz: tzinfo | None) -> str:
+    """"" for today, else "tomorrow" or "25 Dec": an event can be announced weeks ahead."""
+    lt, ln = (t.astimezone(tz), now.astimezone(tz)) if tz else (t, now)
+    gap = (lt.date() - ln.date()).days
+    return "" if gap == 0 else "tomorrow" if gap == 1 else f"{lt.day} {lt:%b}"
+
+
+def _tile(t: datetime, now: datetime, tz: tzinfo | None, today: str) -> str:
+    """A tile's words for an event still to come: "From 08:00" today, "Tomorrow 08:00", "25 Dec, 08:00"."""
+    day = day_of(t, now, tz)
+    if not day:
+        return f"{today} {hhmm(t, tz)}"
+    return f"Tomorrow {hhmm(t, tz)}" if day == "tomorrow" else f"{day}, {hhmm(t, tz)}"
+
+
+def _on(t: datetime, now: datetime, tz: tzinfo | None) -> str:
+    """What follows a time in a sentence: "", " tomorrow" or " on 25 Dec"."""
+    day = day_of(t, now, tz)
+    return "" if not day else f" {day}" if day == "tomorrow" else f" on {day}"
+
+
 def _battery(r: Readings) -> str | None:
     if r.battery_soc is None:
         return None
@@ -80,11 +101,11 @@ def _events(r: Readings, tz: tzinfo | None) -> list[str]:
         out.append(f"{N('event')} event in progress" + (f" until {hhmm(r.axle_end, tz)}" if r.axle_end else ""))
     elif r.axle_state() == "scheduled":
         end = f"–{hhmm(r.axle_end, tz)}" if r.axle_end else ""
-        out.append(f"{N('event')} event at {hhmm(r.axle_start, tz)}{end}")
+        out.append(f"{N('event')} event at {hhmm(r.axle_start, tz)}{end}{_on(r.axle_start, r.now, tz)}")
     if r.free_state() == "active":
         out.append("Free power now" + (f" until {hhmm(r.free_end, tz)}" if r.free_end else ""))
     elif r.free_state() == "scheduled":
-        out.append(f"Free power from {hhmm(r.free_start, tz)}")
+        out.append(f"Free power from {hhmm(r.free_start, tz)}{_on(r.free_start, r.now, tz)}")
     nxt = r.next_dispatch()
     if not r.current_dispatch() and nxt:
         out.append(f"Next smart slot {hhmm(nxt.start, tz)}")
@@ -171,13 +192,13 @@ def entity_states(r: Readings | None, mode: ModeDecision, tz: tzinfo | None = No
                                                     "kwh": w.value} for w in r.dispatches]})
 
     ax = r.axle_state()
-    ax_text = {"idle": "No event", "scheduled": f"Event at {hhmm(r.axle_start, tz)}" if r.axle_start else "Scheduled",
-               "active": "Event in progress"}[ax]
+    coming = _tile(r.axle_start, r.now, tz, "Event at") if r.axle_start else "Scheduled"
+    ax_text = {"idle": "No event", "scheduled": coming, "active": "Event in progress"}[ax]
     out["state_axle"] = (ax_text, {"status": ax, "start": r.axle_start.isoformat() if r.axle_start else None,
                                    "end": r.axle_end.isoformat() if r.axle_end else None})
     fp = r.free_state()
-    fp_text = {"none": "None scheduled", "scheduled": f"From {hhmm(r.free_start, tz)}" if r.free_start else "Scheduled",
-               "active": "Free power now"}[fp]
+    coming = _tile(r.free_start, r.now, tz, "From") if r.free_start else "Scheduled"
+    fp_text = {"none": "None scheduled", "scheduled": coming, "active": "Free power now"}[fp]
     out["state_free_power"] = (fp_text, {"status": fp, "start": r.free_start.isoformat() if r.free_start else None,
                                          "end": r.free_end.isoformat() if r.free_end else None})
     return out
