@@ -201,3 +201,19 @@ test("the picture shows a small reading in watts, not as nothing", () => {
   assert.equal(kw(1.26), "1.3 kW");
   assert.equal(kw(null), "?");
 });
+
+test("where the energy went has the battery once, in the middle", () => {
+  const money = require("../new/money.js");
+  const colours = { solar: "#1", home: "#2", car: "#3", battery: "#4", bought: "#5", sold: "#6" };
+  const { links } = money.peFlows([{ fl: [2, 0, 3, 1, 4, 0, 5, 6, 0, 7] }]);
+  const svg = money.peSankey(links, colours);
+  assert.equal((svg.match(/>Battery</g) || []).length, 1);                 // one label, not one on each side
+  assert.match(svg, />10\.0 in · 9\.0 out</);                              // 3 + 7 in, 4 + 5 out
+  assert.match(svg, /Solar to Home: 2\.0 kWh/);                            // straight across, behind the battery
+  assert.match(svg, /Solar to Battery: 3\.0 kWh/);
+  assert.match(svg, /Battery to Grid export: 5\.0 kWh/);
+  assert.match(svg, />Grid import<.*?>7\.0 kWh bought</s);
+  assert.match(svg, />Grid export<.*?>6\.0 kWh sold</s);
+  assert.doesNotMatch(svg, /to Solar|to Grid import/);
+  assert.ok(money.peSankey(money.peFlows([{ fl: [1, 0, 0, 0, 0, 0, 0, 0, 0, 0] }]).links, colours).includes("Solar to Home"));   // no battery at all
+});
