@@ -2,6 +2,17 @@
 
 Every release lists **Behaviour changes** (anything that changes what PowerEngine does to your system) first.
 
+## 0.9.271 (beta)
+
+### Behaviour changes
+
+New dashboard Costs page only. Nothing about how the battery is controlled changes.
+
+- "Where the energy went" is drawn with the battery once, in the middle: solar and grid import (bought) on the left,
+  home, car and grid export (sold) on the right. Energy that went through the battery goes in on the left and out on the
+  right; energy that went straight across (solar to the house, say) passes behind it, fainter. Before, the battery was
+  on both sides.
+
 ## 0.9.270 (beta)
 
 ### Behaviour changes

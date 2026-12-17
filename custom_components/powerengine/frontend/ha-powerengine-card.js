@@ -7,7 +7,7 @@
  * an HA event; the app validates, writes config.yaml (with a backup) and
  * reports the result.
  */
-const CARD_VERSION = "0.9.270";
+const CARD_VERSION = "0.9.271";
 const VERSION_SENSOR = "sensor.pe_diag_version";
 const MODE_SENSOR = "sensor.pe_state_operation_mode";
 const CATALOGUE_SENSOR = "sensor.pe_map_catalogue";
@@ -11959,37 +11959,55 @@ function peFlows(rows) {
 const peGbp = (v) => `${v < -0.005 ? "−" : ""}£${Math.abs(v) >= 100 ? Math.round(Math.abs(v)) : Math.abs(v).toFixed(2)}`;
 const PE_NODE_COLOURS = { Solar: "solar", Grid: "bought", Battery: "battery", Home: "home", Car: "car", Sold: "sold" };
 
-/** Sources on the left, uses on the right, ribbon width = kWh. */
+/** Where the energy went, in three columns: solar and bought on the left, the battery in the middle, home, car and sold on
+ * the right; ribbon width = kWh. What went straight from the left to the right (solar to the house, say) passes behind the
+ * battery, fainter; what went through it goes in on the left and out on the right. Pure: returns the SVG. */
 function peSankey(links, colours) {
-  const H = 250, total = (name, side) => links.filter((l) => l[side] === name).reduce((a, l) => a + l.kwh, 0);
-  const left = ["Solar", "Grid", "Battery"].filter((n) => total(n, "from") > 0), right = ["Home", "Car", "Battery", "Sold"].filter((n) => total(n, "to") > 0);
-  const scale = Math.min((H - 40 - (left.length - 1) * 12) / left.reduce((a, n) => a + total(n, "from"), 0),
-    (H - 40 - (right.length - 1) * 12) / right.reduce((a, n) => a + total(n, "to"), 0));
-  const place = (names, side) => {
-    const tall = names.reduce((a, n) => a + total(n, side) * scale, 0), gap = names.length > 1 ? Math.min(48, (H - 20 - tall) / (names.length - 1)) : 0;
-    let y = 10;
-    const out = {};
-    for (const n of names) { out[n] = { y, h: total(n, side) * scale, v: total(n, side), at: y }; y += out[n].h + gap; }
-    return out;
+  const SHOW = { Grid: ["Grid import", " bought"], Sold: ["Grid export", " sold"] }, shown = (n) => (SHOW[n] || [n, ""]);
+  const H = 260, GAP = 12, X = { l: 82, bl: 176, br: 184, r: 278 };
+  const sum = (ls) => ls.reduce((a, l) => a + l.kwh, 0);
+  const rank = (order, n) => order.indexOf(n);
+  const srcOrder = ["Solar", "Grid"], sinkOrder = ["Home", "Car", "Sold"];
+  const from = (n) => links.filter((l) => l.from === n), to = (n) => links.filter((l) => l.to === n);
+  const left = srcOrder.filter((n) => from(n).length), right = sinkOrder.filter((n) => to(n).length);
+  const bIn = sum(to("Battery")), bOut = sum(from("Battery")), hasBattery = bIn > 0 || bOut > 0;
+  const colSum = (names, get) => names.reduce((a, n) => a + sum(get(n)), 0);
+  const fit = (names, total) => (total > 0 ? (H - 24 - Math.max(0, names.length - 1) * GAP) / total : Infinity);
+  const scale = Math.min(fit(left, colSum(left, from)), fit(right, colSum(right, to)), hasBattery ? (H - 70) / Math.max(bIn, bOut) : Infinity);
+  const stack = (names, kwhOf) => {
+    const tall = names.reduce((a, n) => a + kwhOf(n) * scale, 0), gap = names.length > 1 ? Math.min(40, (H - 20 - tall) / (names.length - 1)) : 0;
+    const o = {};
+    let y = Math.max(10, (H - tall - gap * Math.max(0, names.length - 1)) / 2);
+    for (const n of names) { o[n] = { y, h: kwhOf(n) * scale, v: kwhOf(n), at: y }; y += o[n].h + gap; }
+    return o;
   };
-  const L = place(left, "from"), R = place(right, "to");
-  let out = "";
-  for (const l of links) {
-    const a = L[l.from], b = R[l.to], h = l.kwh * scale, y1 = a.at, y2 = b.at;
-    a.at += h;
-    b.at += h;
-    out += `<path d="M82 ${y1}C180 ${y1} 180 ${y2} 278 ${y2}V${y2 + h}C180 ${y2 + h} 180 ${y1 + h} 82 ${y1 + h}Z" fill="${colours[PE_NODE_COLOURS[l.from]]}" opacity=".4"><title>${l.from} to ${l.to}: ${l.kwh.toFixed(1)} kWh</title></path>`;
+  const L = stack(left, (n) => sum(from(n))), R = stack(right, (n) => sum(to(n)));
+  const bh = Math.max(bIn, bOut) * scale, by = Math.max(34, Math.min(H - bh - 4, (H - bh) / 2));
+  const B = { y: by, h: bh, inAt: by + (bh - bIn * scale) / 2, outAt: by + (bh - bOut * scale) / 2 };
+  const targetRank = (n) => (n === "Battery" ? 0.5 : rank(sinkOrder, n)), sourceRank = (n) => (n === "Battery" ? 0.5 : rank(srcOrder, n));
+  const ordered = links.slice().sort((p, q) => targetRank(p.to) - targetRank(q.to) || sourceRank(p.from) - sourceRank(q.from));
+  const ribbons = { through: "", direct: "" };
+  for (const l of ordered) {
+    const h = l.kwh * scale;
+    let x1, y1, x2, y2;
+    if (l.from === "Battery") { x1 = X.br; y1 = B.outAt; B.outAt += h; } else { x1 = X.l; y1 = L[l.from].at; L[l.from].at += h; }
+    if (l.to === "Battery") { x2 = X.bl; y2 = B.inAt; B.inAt += h; } else { x2 = X.r; y2 = R[l.to].at; R[l.to].at += h; }
+    const m = (x1 + x2) / 2, kind = l.from !== "Battery" && l.to !== "Battery" ? "direct" : "through";
+    ribbons[kind] += `<path d="M${x1} ${y1}C${m} ${y1} ${m} ${y2} ${x2} ${y2}V${y2 + h}C${m} ${y2 + h} ${m} ${y1 + h} ${x1} ${y1 + h}Z" fill="${colours[PE_NODE_COLOURS[l.from]]}" opacity="${kind === "direct" ? ".28" : ".5"}"><title>${shown(l.from)[0]} to ${shown(l.to)[0]}: ${l.kwh.toFixed(1)} kWh</title></path>`;
   }
-  const node = (o, x, tx, anchor) => {
+  const kwh = (v) => v.toFixed(v >= 100 ? 0 : 1);
+  const nodes = (o, x, tx, anchor) => {
     let lastY = -99;
     return Object.entries(o).map(([n, v]) => {
       const ty = Math.max(lastY + 28, v.y + v.h / 2 - 2);
       lastY = ty;
       return `<rect x="${x}" y="${v.y}" width="8" height="${Math.max(2, v.h)}" rx="2" fill="${colours[PE_NODE_COLOURS[n]]}"/>
-        <text x="${tx}" y="${ty}" text-anchor="${anchor}" class="val">${n}</text><text x="${tx}" y="${ty + 13}" text-anchor="${anchor}" class="lab">${v.v.toFixed(v.v >= 100 ? 0 : 1)} kWh</text>`;
+        <text x="${tx}" y="${ty}" text-anchor="${anchor}" class="val">${shown(n)[0]}</text><text x="${tx}" y="${ty + 13}" text-anchor="${anchor}" class="lab">${kwh(v.v)} kWh${shown(n)[1]}</text>`;
     }).join("");
   };
-  return `<svg viewBox="0 0 360 ${H + 10}">${out}${node(L, 74, 68, "end")}${node(R, 278, 292, "start")}</svg>`;
+  const battery = hasBattery ? `<rect x="${X.bl}" y="${B.y}" width="8" height="${Math.max(2, B.h)}" rx="2" fill="${colours.battery}"/>
+    <text x="180" y="${B.y - 20}" text-anchor="middle" class="val halo">Battery</text><text x="180" y="${B.y - 7}" text-anchor="middle" class="lab halo">${kwh(bIn)} in · ${kwh(bOut)} out</text>` : "";
+  return `<svg viewBox="-26 0 412 ${H + 10}">${ribbons.direct}${ribbons.through}${nodes(L, 74, 68, "end")}${nodes(R, 278, 292, "start")}${battery}</svg>`;
 }
 
 const PE_MONEY_CSS = `
@@ -12020,6 +12038,7 @@ const PE_MONEY_CSS = `
   svg { width: 100%; height: auto; display: block; max-width: 560px; margin: 0 auto; }
   .lab { font-size: 10px; fill: var(--secondary-text-color); }
   .val { font-size: 12px; font-weight: 600; fill: var(--primary-text-color); }
+  .halo { paint-order: stroke; stroke: var(--ha-card-background, var(--card-background-color, #fff)); stroke-width: 3px; }
   .axis { stroke: var(--divider-color); }
   .bar { display: grid; grid-template-columns: minmax(90px, 1.2fr) 2fr auto; gap: 8px; align-items: center; font-size: 13px; margin: 6px 0; }
   .bar i { display: block; height: 10px; border-radius: 4px; min-width: 2px; }
@@ -12138,6 +12157,6 @@ if (typeof customElements !== "undefined" && !customElements.get("powerengine-mo
   customElements.define("powerengine-money-card", PowerEngineMoneyCard);
 }
 if (typeof module !== "undefined") {
-  module.exports = { ...module.exports, peChosen, peTotals, peFlows, peShift, peWithFlows, peDayCount };
+  module.exports = { ...module.exports, peChosen, peTotals, peFlows, peSankey, peShift, peWithFlows, peDayCount };
 }
 })();
