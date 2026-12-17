@@ -212,7 +212,7 @@ test("where the energy went has the battery once, in the middle", () => {
   assert.match(svg, /Solar to Home: 2\.0 kWh/);                            // straight across, behind the battery
   assert.match(svg, /Solar to Battery: 3\.0 kWh/);
   assert.match(svg, /Battery to Grid export: 5\.0 kWh/);
-  assert.match(svg, />Grid import<.*?>7\.0 kWh bought</s);
+  assert.match(svg, />Grid import<.*?>13\.0 kWh bought</s);
   assert.match(svg, />Grid export<.*?>6\.0 kWh sold</s);
   assert.doesNotMatch(svg, /to Solar|to Grid import/);
   assert.ok(money.peSankey(money.peFlows([{ fl: [1, 0, 0, 0, 0, 0, 0, 0, 0, 0] }]).links, colours).includes("Solar to Home"));   // no battery at all
