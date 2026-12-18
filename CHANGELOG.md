@@ -2,6 +2,17 @@
 
 Every release lists **Behaviour changes** (anything that changes what PowerEngine does to your system) first.
 
+## 0.9.272 (beta)
+
+### Behaviour changes
+
+New dashboard Costs page only. Nothing about how the battery is controlled changes.
+
+- The top of the Costs page is laid out so the three figures can't be mistaken for one line of small print: "You saved" and
+  the amount in large type, then a bar of what the same home would have paid with no solar or battery (green for what was
+  saved, purple for what was paid), then "You paid" and "No solar or battery" side by side. If you were paid overall it says
+  "You were paid".
+
 ## 0.9.271 (beta)
 
 ### Behaviour changes
