@@ -228,3 +228,15 @@ test("the top of the Costs page names what was saved, paid and the no-solar figu
   assert.match(b, /style="width:100\.0%"/);                                  // never past the whole bar
   assert.doesNotMatch(peSummary({ saved: 0, paid: 0, none: 0 }), /class="split"/);   // nothing to compare
 });
+
+test("the saving's parts are one bar and a key in the same card, a cost part hatched with a minus", () => {
+  const { peSummary } = require("../new/money.js");
+  const t = { saved: 6.93, paid: -0.47, none: 6.46, parts: [{ label: "Solar", value: 0.85 }, { label: "My tariff", value: 8.6 }, { label: "PowerEngine", value: -2.52 }] };
+  const html = peSummary(t, { tariff: "My tariff" });
+  assert.match(html, /Where the saving came from/);
+  assert.equal((html.match(/<i style="width:/g) || []).length, 3);              // one segment for each part
+  assert.match(html, /<span class="what">PowerEngine<\/span><b>−£2\.52<\/b>/);
+  assert.match(html, /repeating-linear-gradient/);                             // the cost part is hatched
+  assert.match(html, /style="width:7\.1%/);                                    // 0.85 of 11.97 (sizes ignore the sign)
+  assert.doesNotMatch(peSummary({ saved: 1, paid: 1, none: 2, parts: [] }, {}), /Where the saving came from/);
+});
