@@ -12010,8 +12010,18 @@ function peSankey(links, colours) {
   return `<svg viewBox="-26 0 412 ${H + 10}">${ribbons.direct}${ribbons.through}${nodes(L, 74, 68, "end")}${nodes(R, 278, 292, "start")}${battery}</svg>`;
 }
 
+/** The top of the Costs page: what was saved, as a bar of what the same home would have paid with no solar or battery,
+ * split into what was saved and what was actually paid, then the two figures named. Pure: returns HTML. */
+function peSummary(t) {
+  const paidOut = t.paid < -0.005, share = t.none > 0.005 ? Math.max(0, Math.min(1, t.saved / t.none)) : 0;
+  const bar = t.none > 0.005 ? `<div class="split" aria-hidden="true"><i class="saved" style="width:${(share * 100).toFixed(1)}%"></i><i class="paid"></i></div>` : "";
+  return `<div class="cap-top">You saved</div><div class="big">${peGbp(t.saved)}</div>${bar}
+    <div class="two"><div><span class="key paid"></span><span class="what">${paidOut ? "You were paid" : "You paid"}</span><b>${peGbp(paidOut ? -t.paid : t.paid)}</b></div>
+    <div><span class="key none"></span><span class="what">No solar or battery</span><b>${peGbp(t.none)}</b></div></div>`;
+}
+
 const PE_MONEY_CSS = `
-  :host { display: block; }
+  :host { display: block; --pe-saved: #2f9e44; --pe-paid: #5b50d6; }   /* the Today chart's battery green and bought purple */
   :host { container-type: inline-size; }
   .col { display: flex; flex-direction: column; gap: 10px; }
   @container (min-width: 1000px) {
@@ -12024,6 +12034,19 @@ const PE_MONEY_CSS = `
   .chips button[aria-pressed="true"] { background: var(--primary-color); border-color: var(--primary-color); color: var(--text-primary-color, #fff); }
   h4 { margin: 0 0 8px; font-size: 14px; font-weight: 600; display: flex; justify-content: space-between; gap: 8px; }
   .big { font-size: 34px; font-weight: 700; line-height: 1.1; }
+  .cap-top { font-size: 13px; color: var(--secondary-text-color); }
+  .big { color: var(--pe-saved); }
+  .split { display: flex; height: 12px; border-radius: 6px; overflow: hidden; margin: 10px 1.5px 12px; background: var(--pe-paid); box-shadow: 0 0 0 1.5px var(--secondary-text-color); }
+  .split i { display: block; height: 100%; }
+  .split i.saved { background: var(--pe-saved); }
+  .split i.paid { flex: 1; background: var(--pe-paid); }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .two > div { display: grid; grid-template-columns: auto 1fr; column-gap: 6px; align-items: center; }
+  .two .what { font-size: 12.5px; color: var(--secondary-text-color); }
+  .two b { grid-column: 2; font-size: 20px; font-weight: 700; line-height: 1.2; }
+  .key { width: 10px; height: 10px; border-radius: 3px; }
+  .key.paid { background: var(--pe-paid); }
+  .key.none { background: var(--divider-color); border: 1px solid var(--secondary-text-color); box-sizing: border-box; }
   .sub, .cap { font-size: 13px; color: var(--secondary-text-color); }
   .cap { font-size: 11.5px; margin-top: 6px; }
   .month { display: flex; align-items: center; justify-content: space-between; }
@@ -12094,7 +12117,7 @@ class PowerEngineMoneyCard extends (typeof HTMLElement !== "undefined" ? HTMLEle
     if (!rows.length) { box.innerHTML = `${html}<ha-card><span class="sub">Nothing recorded for ${label.toLowerCase()} yet.</span></ha-card>`; return; }
     const t = peTotals(rows, names, waterfallSteps);
     html += `<ha-card><h4><span>${label}</span><button class="link" data-do="how">How is this worked out?</button></h4>
-      <div class="big">${peGbp(t.saved)}</div><div class="sub">saved · ${t.paid < -0.005 ? `you were paid ${peGbp(-t.paid)}` : `you paid ${peGbp(t.paid)}`} · ${peGbp(t.none)} with no solar or battery</div>
+      ${peSummary(t)}
       ${this._how ? `<div class="cap">Each half-hour is priced as it happened and compared with the same home with no solar or battery, then with solar, then with your tariff, then as PowerEngine ran it. The standing charge is included.</div>` : ""}${rows.some((d) => d.n) ? `<div class="cap">Figures this old are kept by the week, so the ends of the period can be a few days out.</div>` : ""}</ha-card>`;
     const top = Math.max(0.01, ...t.parts.map((p) => Math.abs(p.value)));
     const colour = (p) => (p.label === "Solar" ? PE_COLOURS.solar : p.label === "PowerEngine" ? PE_COLOURS.battery : p.label === (names.tariff || "tariff") ? PE_COLOURS.bought : PE_COLOURS.car);
@@ -12157,6 +12180,6 @@ if (typeof customElements !== "undefined" && !customElements.get("powerengine-mo
   customElements.define("powerengine-money-card", PowerEngineMoneyCard);
 }
 if (typeof module !== "undefined") {
-  module.exports = { ...module.exports, peChosen, peTotals, peFlows, peSankey, peShift, peWithFlows, peDayCount };
+  module.exports = { ...module.exports, peChosen, peTotals, peSummary, peFlows, peSankey, peShift, peWithFlows, peDayCount };
 }
 })();
