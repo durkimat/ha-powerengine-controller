@@ -12010,14 +12010,27 @@ function peSankey(links, colours) {
   return `<svg viewBox="-26 0 412 ${H + 10}">${ribbons.direct}${ribbons.through}${nodes(L, 74, 68, "end")}${nodes(R, 278, 292, "start")}${battery}</svg>`;
 }
 
-/** The top of the Costs page: what was saved, as a bar of what the same home would have paid with no solar or battery,
- * split into what was saved and what was actually paid, then the two figures named. Pure: returns HTML. */
-function peSummary(t) {
+const PE_PART_COLOURS = { solar: "#b88a00", tariff: "#1f8fce", engine: "#d5542c", other: "#a8329c" };   // not the green and purple of the bar above
+const peHatch = (c) => `repeating-linear-gradient(135deg, ${c} 0 3px, transparent 3px 6px)`;
+
+/** The Costs page's top card: what was saved large; a bar of what the same home would have paid with no solar or battery,
+ * split into saved and paid; those two figures named; then where the saving came from as one bar split by Solar, the
+ * tariff and PowerEngine, with a key. A part that cost money is hatched and has a minus. Pure: returns HTML. */
+function peSummary(t, names) {
   const paidOut = t.paid < -0.005, share = t.none > 0.005 ? Math.max(0, Math.min(1, t.saved / t.none)) : 0;
   const bar = t.none > 0.005 ? `<div class="split" aria-hidden="true"><i class="saved" style="width:${(share * 100).toFixed(1)}%"></i><i class="paid"></i></div>` : "";
+  const tariff = (names && names.tariff) || "tariff";
+  const colourOf = (label) => (label === "Solar" ? PE_PART_COLOURS.solar : label === "PowerEngine" ? PE_PART_COLOURS.engine : label === tariff ? PE_PART_COLOURS.tariff : PE_PART_COLOURS.other);
+  const parts = (t.parts || []).filter((p) => Math.abs(p.value) >= 0.005), total = parts.reduce((a, p) => a + Math.abs(p.value), 0);
+  const split = total > 0 ? `<div class="from"><div class="cap-top">Where the saving came from</div>
+      <div class="split parts" role="img" aria-label="${parts.map((p) => `${p.label} ${peGbp(p.value)}`).join(", ")}">${parts.map((p) => {
+        const c = colourOf(p.label);
+        return `<i style="width:${((Math.abs(p.value) / total) * 100).toFixed(1)}%;${p.value < 0 ? `background:${peHatch(c)};box-shadow:inset 0 0 0 1.5px ${c}` : `background:${c}`}"></i>`; }).join("")}</div>
+      <div class="legend">${parts.map((p) => { const c = colourOf(p.label);
+        return `<div><span class="key" style="${p.value < 0 ? `background:${peHatch(c)};border:1.5px solid ${c}` : `background:${c}`}"></span><span class="what">${p.label}</span><b>${peGbp(p.value)}</b></div>`; }).join("")}</div></div>` : "";
   return `<div class="cap-top">You saved</div><div class="big">${peGbp(t.saved)}</div>${bar}
     <div class="two"><div><span class="key paid"></span><span class="what">${paidOut ? "You were paid" : "You paid"}</span><b>${peGbp(paidOut ? -t.paid : t.paid)}</b></div>
-    <div><span class="key none"></span><span class="what">No solar or battery</span><b>${peGbp(t.none)}</b></div></div>`;
+    <div><span class="key none"></span><span class="what">No solar or battery</span><b>${peGbp(t.none)}</b></div></div>${split}`;
 }
 
 const PE_MONEY_CSS = `
@@ -12044,7 +12057,14 @@ const PE_MONEY_CSS = `
   .two > div { display: grid; grid-template-columns: auto 1fr; column-gap: 6px; align-items: center; }
   .two .what { font-size: 12.5px; color: var(--secondary-text-color); }
   .two b { grid-column: 2; font-size: 20px; font-weight: 700; line-height: 1.2; }
-  .key { width: 10px; height: 10px; border-radius: 3px; }
+  .from { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--divider-color); }
+  .split.parts { background: none; box-shadow: none; margin: 8px 0 10px; }
+  .split.parts i { min-width: 3px; }
+  .legend { display: grid; gap: 4px; }
+  .legend > div { display: grid; grid-template-columns: auto 1fr auto; column-gap: 8px; align-items: center; }
+  .legend .what { font-size: 13px; }
+  .legend b { font-size: 14px; font-weight: 600; }
+  .key { width: 10px; height: 10px; border-radius: 3px; box-sizing: border-box; }
   .key.paid { background: var(--pe-paid); }
   .key.none { background: var(--divider-color); border: 1px solid var(--secondary-text-color); box-sizing: border-box; }
   .sub, .cap { font-size: 13px; color: var(--secondary-text-color); }
@@ -12063,8 +12083,6 @@ const PE_MONEY_CSS = `
   .val { font-size: 12px; font-weight: 600; fill: var(--primary-text-color); }
   .halo { paint-order: stroke; stroke: var(--ha-card-background, var(--card-background-color, #fff)); stroke-width: 3px; }
   .axis { stroke: var(--divider-color); }
-  .bar { display: grid; grid-template-columns: minmax(90px, 1.2fr) 2fr auto; gap: 8px; align-items: center; font-size: 13px; margin: 6px 0; }
-  .bar i { display: block; height: 10px; border-radius: 4px; min-width: 2px; }
   .link { border: 0; background: none; color: var(--primary-color); font: inherit; font-size: 12.5px; cursor: pointer; padding: 4px 0; }
 `;
 
@@ -12117,11 +12135,8 @@ class PowerEngineMoneyCard extends (typeof HTMLElement !== "undefined" ? HTMLEle
     if (!rows.length) { box.innerHTML = `${html}<ha-card><span class="sub">Nothing recorded for ${label.toLowerCase()} yet.</span></ha-card>`; return; }
     const t = peTotals(rows, names, waterfallSteps);
     html += `<ha-card><h4><span>${label}</span><button class="link" data-do="how">How is this worked out?</button></h4>
-      ${peSummary(t)}
+      ${peSummary(t, names)}
       ${this._how ? `<div class="cap">Each half-hour is priced as it happened and compared with the same home with no solar or battery, then with solar, then with your tariff, then as PowerEngine ran it. The standing charge is included.</div>` : ""}${rows.some((d) => d.n) ? `<div class="cap">Figures this old are kept by the week, so the ends of the period can be a few days out.</div>` : ""}</ha-card>`;
-    const top = Math.max(0.01, ...t.parts.map((p) => Math.abs(p.value)));
-    const colour = (p) => (p.label === "Solar" ? PE_COLOURS.solar : p.label === "PowerEngine" ? PE_COLOURS.battery : p.label === (names.tariff || "tariff") ? PE_COLOURS.bought : PE_COLOURS.car);
-    html += `<ha-card><h4>Where the saving came from</h4>${t.parts.map((p) => `<div class="bar"><span>${p.label}</span><span><i style="width:${(Math.abs(p.value) / top) * 100}%;background:${colour(p)};opacity:${p.value < 0 ? 0.4 : 1}"></i></span><b>${peGbp(p.value)}</b></div>`).join("")}</ha-card>`;
     const flows = peFlows(rows);
     if (flows.links.length) {
       html += `<ha-card><h4>Where the energy went</h4>${peSankey(flows.links, PE_COLOURS)}<div class="cap">Split between sources and uses is worked out from meter readings, so it is close, not exact.${flows.days < peDayCount(rows) ? ` Recorded for ${flows.days} of these ${peDayCount(rows)} days.` : ""}</div></ha-card>`;
