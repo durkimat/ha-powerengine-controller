@@ -2,6 +2,17 @@
 
 Every release lists **Behaviour changes** (anything that changes what PowerEngine does to your system) first.
 
+## 0.9.273 (beta)
+
+### Behaviour changes
+
+New dashboard Costs page only. Nothing about how the battery is controlled changes.
+
+- The two boxes at the top of the Costs page are one: "You saved" and the amount, the bar of saved against paid, then
+  "Where the saving came from" as a single bar split into Solar, your tariff and PowerEngine, with a key. A part that cost
+  money is hatched and has a minus, so it can't be mistaken for a saving. The separate "Where the saving came from" box is
+  gone.
+
 ## 0.9.272 (beta)
 
 ### Behaviour changes
