@@ -217,3 +217,14 @@ test("where the energy went has the battery once, in the middle", () => {
   assert.doesNotMatch(svg, /to Solar|to Grid import/);
   assert.ok(money.peSankey(money.peFlows([{ fl: [1, 0, 0, 0, 0, 0, 0, 0, 0, 0] }]).links, colours).includes("Solar to Home"));   // no battery at all
 });
+
+test("the top of the Costs page names what was saved, paid and the no-solar figure", () => {
+  const { peSummary } = require("../new/money.js");
+  const a = peSummary({ saved: 6.22, paid: 0.49, none: 6.71 });
+  assert.match(a, />You saved<.*£6\.22.*You paid<\/span><b>£0\.49<.*No solar or battery<\/span><b>£6\.71</s);
+  assert.match(a, /class="saved" style="width:92\.7%"/);                     // 6.22 of 6.71
+  const b = peSummary({ saved: 8.4, paid: -1.2, none: 7.2 });
+  assert.match(b, /You were paid<\/span><b>£1\.20</);
+  assert.match(b, /style="width:100\.0%"/);                                  // never past the whole bar
+  assert.doesNotMatch(peSummary({ saved: 0, paid: 0, none: 0 }), /class="split"/);   // nothing to compare
+});
