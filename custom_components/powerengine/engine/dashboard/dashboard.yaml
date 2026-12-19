@@ -161,6 +161,7 @@ views:
           - type: tile
             entity: sensor.pe_state_free_power
             name: Free power
+            state_content: [state, detail]
             color: green
             grid_options: {columns: 3}
             visibility:

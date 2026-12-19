@@ -772,7 +772,15 @@ class Engine:
         if decision is not None:
             self._hand_over(readings, decision)
         shown = self._decision if readings is not None and self._engine_name() == "v2" else decision
-        for key, (state, attrs) in entity_states(readings, self.mode, self.tz, shown, self._since).items():
+        free_loads = None
+        if readings is not None and readings.free_active and self.cfg is not None and self.cfg.free_power_loads:
+            free_loads = []
+            for load in self.cfg.free_power_loads:
+                try:
+                    free_loads.append((load.name or load.entity, self.host.get_state(load.entity)))
+                except Exception:
+                    free_loads.append((load.name or load.entity, None))
+        for key, (state, attrs) in entity_states(readings, self.mode, self.tz, shown, self._since, free_loads).items():
             if key == "state_summary" and self._stopped_why():
                 text = f"CONTROL STOPPED. {self._stopped_why()} Plan only: {attrs.get('text', state)}"
                 state, attrs = short(text), dict(attrs, text=text)
