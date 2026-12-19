@@ -2,6 +2,16 @@
 
 Every release lists **Behaviour changes** (anything that changes what PowerEngine does to your system) first.
 
+## 0.9.274 (beta)
+
+### Behaviour changes
+
+Display only. Nothing about how the battery is controlled changes.
+
+- While a free power session is on, the Free power tile on the Now page shows a second line: what the switches you run for
+  free power are doing ("Immersion heater on"), or when the session ends if you have none. If you switch one off yourself it
+  says so ("Immersion heater off").
+
 ## 0.9.273 (beta)
 
 ### Behaviour changes
