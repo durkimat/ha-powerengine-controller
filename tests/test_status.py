@@ -1,4 +1,6 @@
-from fixtures import AXLE_19_20, BST, CONFIG, NOW, STATES, get_state
+from datetime import timedelta
+
+from fixtures import AXLE_19_20, BST, CONFIG, NOW, STATES, S, get_state
 
 from pe_core.modes import ModeDecision
 from pe_core.readings import read
@@ -67,3 +69,24 @@ def test_an_event_on_a_later_day_says_which_day():
     assert _tile(tomorrow, now, BST, "From") == "Tomorrow 08:00"
     assert _tile(later, now, BST, "Event at") == f"{day}, 08:00"
     assert (_on(today, now, BST), _on(tomorrow, now, BST), _on(later, now, BST)) == ("", " tomorrow", f" on {day}")
+
+
+def test_the_free_power_tile_says_what_the_switches_run_for_free_power_are_doing():
+    from pe_core.status import free_loads_detail
+    assert free_loads_detail([("Immersion heater", "on")]) == "Immersion heater on"
+    both = free_loads_detail([("Immersion heater", "off"), ("Towel rail", "on")])
+    assert both == "Immersion heater off, Towel rail on"
+    assert free_loads_detail([("Immersion heater", "unavailable")]) == "Immersion heater not reporting"
+    assert free_loads_detail(None) == "" and free_loads_detail([]) == ""
+    now = NOW
+    st = {**STATES, "binary_sensor.free_now": S("on"), "sensor.free_start": S((now - timedelta(hours=1)).isoformat()),
+          "sensor.free_end": S((now + timedelta(hours=1)).isoformat())}
+    r = read(CONFIG, get_state(st), now)
+    loads = [("Immersion heater", "on")]
+    on = entity_states(r, PASSIVE, BST, None, None, loads)["state_free_power"]
+    assert on[0] == "Free power now" and on[1]["detail"] == "Immersion heater on"
+    ends = (now + timedelta(hours=1)).astimezone(BST).strftime("%H:%M")
+    none = entity_states(r, PASSIVE, BST, None, None, None)["state_free_power"][1]       # no switches listed
+    assert none["detail"] == f"until {ends}"
+    later = read(CONFIG, get_state(STATES), NOW)                                                       # no session now
+    assert "detail" not in entity_states(later, PASSIVE, BST, None, None, loads)["state_free_power"][1]

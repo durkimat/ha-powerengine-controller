@@ -129,9 +129,19 @@ def short(text: str) -> str:
     return text if len(text) <= MAX_STATE_LEN else text[: MAX_STATE_LEN - 1] + "…"
 
 
+def free_loads_detail(loads: list[tuple[str, str | None]] | None) -> str:
+    """What the switches run for free power are doing: "Immersion heater on, Towel rail off". Empty when none."""
+    def word(state: str | None) -> str:
+        s = (state or "").strip().lower()
+        return s if s in ("on", "off") else "not reporting"
+    return ", ".join(f"{name} {word(state)}" for name, state in loads or [])
+
+
 def entity_states(r: Readings | None, mode: ModeDecision, tz: tzinfo | None = None,
-                  decision: Decision | None = None, since: str | None = None) -> dict[str, tuple[Any, dict]]:
-    """key -> (state, attributes) for every state_* entity (except the activity log)."""
+                  decision: Decision | None = None, since: str | None = None,
+                  free_loads: list[tuple[str, str | None]] | None = None) -> dict[str, tuple[Any, dict]]:
+    """key -> (state, attributes) for every state_* entity (except the activity log). `free_loads` is each switch
+    run for free power (its name and what it reads), shown on the free power tile while a session is on."""
     text = summary(r, mode, tz, decision)
     out: dict[str, tuple[Any, dict]] = {"state_summary": (short(text), {"text": text})}
     if decision is not None:
@@ -199,6 +209,10 @@ def entity_states(r: Readings | None, mode: ModeDecision, tz: tzinfo | None = No
     fp = r.free_state()
     coming = _tile(r.free_start, r.now, tz, "From") if r.free_start else "Scheduled"
     fp_text = {"none": "None scheduled", "scheduled": coming, "active": "Free power now"}[fp]
-    out["state_free_power"] = (fp_text, {"status": fp, "start": r.free_start.isoformat() if r.free_start else None,
-                                         "end": r.free_end.isoformat() if r.free_end else None})
+    free_attrs = {"status": fp, "start": r.free_start.isoformat() if r.free_start else None,
+                  "end": r.free_end.isoformat() if r.free_end else None}
+    if fp == "active":          # the tile's second line: what the switches are doing, else when the session ends
+        ends = f"until {hhmm(r.free_end, tz)}" if r.free_end else "now"
+        free_attrs["detail"] = free_loads_detail(free_loads) or ends
+    out["state_free_power"] = (fp_text, free_attrs)
     return out
