@@ -5,8 +5,8 @@ card (`card/`, bundled into `custom_components/powerengine/frontend/`) and the d
 
 ### Single-CI release (`prepared`): the default
 
-CI runs once, on the exact commit that is merged, and nothing is re-tested after the owner's Approve. A release takes about
-as long as one CI run (about 10 minutes).
+Releases run on the owner's machine with their `gh` login (decided 23 Dec 2026). CI runs once, on the exact commit that
+is merged. A release takes about as long as one CI run (about 10 minutes).
 
 1. Branch from `main`, change with tests, `tools/check.sh --full --card`, re-record the replay only if the change is meant to.
 2. Write `release-notes/<version>.md` (starts `### Behaviour changes`, plain words; a new file for every version: never
@@ -18,21 +18,15 @@ as long as one CI run (about 10 minutes).
    `CARD_VERSION`, the manifest version), commits and pushes.
 5. Open the PR and let CI pass **on that commit** (three checks: Lint and tests, HACS validation, Integration against Home
    Assistant). Don't push to the branch after this.
-6. Start `release.yml` (ref `main`) with the inputs below (`prepared` is on by default) and, when you want main's own CI to
-   pass before the release exists, `wait_main_ci: true` (off by default; it costs about 5 to 11 minutes; a failure leaves
-   main merged and no release, fix forward in a new PR). Use `dry_run: true` the first time anything about the workflow changes.
-7. The owner presses **Approve and deploy**, or has allowed the session to approve a release he asked for in chat, with
-   `gh api -X POST repos/<repo>/actions/runs/<id>/pending_deployments` once CI is green on that exact commit. The workflow
-   then verifies the bump and that the branch is not behind main, checks the PR head is the commit it checked out, waits for
-   CI on it (already done), squash-merges pinned to that commit, optionally waits for main's CI, and creates the release.
+6. `CLAUDE_MODEL_NAME="<model>" tools/release.sh <version> --app-notes release-notes/<version>.md --title "..." --prepared`,
+   adding `--wait-main-ci` when you want main's own CI to pass before the release exists (about 5 to 11 minutes more; a
+   failure leaves main merged and no release, fix forward in a new PR). It verifies the bump and that the branch is not
+   behind main, waits for CI on the PR head, squash-merges pinned to that commit and creates the release. It can run
+   longer than 10 minutes, so run it in the background.
 
-Inputs: `version`, `title`, `app_branch`, `app_notes` (path in the branch), `dry_run`, `prepared`, `wait_main_ci`,
-`skip_replay`, `model_name` (the Co-Authored-By name).
-
-Safety: the Approve click is still the only gate; a push after CI makes the PR head differ and the run stops; no CI run on
-the merge commit (docs-only paths) is not waited for. The full flow stays available (untick `prepared`). If the merge
-happened but the release did not, create the release by re-running with the same inputs only if the script says so;
-otherwise fix forward.
+Safety: **the owner's yes in chat is the only gate**, so never run the script without it; a push after CI makes the PR head
+differ and the run stops. The full flow stays available (leave out `--prepared`). If the merge happened but the release did
+not, create the release by re-running with the same inputs only if the script says so; otherwise fix forward.
 
 ### Installing a release on a Home Assistant
 
@@ -42,16 +36,8 @@ the engine, the card or the dashboard) needs a Home Assistant restart: the relea
 
 ### The full release
 
-`.github/workflows/release.yml` runs `tools/release.sh` on GitHub with `RELEASE_TOKEN` (a secret of the `release`
-environment, so **every run waits for the owner to press Approve and deploy**). Untick `prepared` and the script itself
-runs the checks (ruff, pytest, the card's node tests, the replay), bumps the version, commits, pushes, opens the PR (or
-reuses an open one), polls CI, squash-merges and creates the release. **Don't merge the PR or create the release by
-hand.** The script always comes from `main`; the code and notes come from the branch. A cloud session can't read the run's
-log (the proxy blocks the log host); the run's summary page shows the command and the script's summary.
-
-### On the owner's machine (fallback)
-
-Branch from `main`, make the change with tests, commit, then:
+`tools/release.sh`, run from a clone on a machine where `gh auth status` is logged in. Branch from `main`, make the change
+with tests and commit, then:
 
 ```
 tools/release.sh <version> --app-notes <file> [--app-branch <b>] [--app-dir <d>] [--title <text>] \
@@ -75,8 +61,9 @@ tools/release.sh <version> --app-notes <file> [--app-branch <b>] [--app-dir <d>]
   token in the URL (it lands in `.git/config`).
 - **Check `main` before choosing the version:** the owner may have released since the session started. `git fetch`, rebase,
   rerun the tests, then pick the next version. Don't reuse a branch name that already exists on GitHub after a rebase.
-- **A cloud session can't run this script** (its proxy refuses `api.github.com`): use the Release workflow, or run it on the
-  device, where `gh auth status` is logged in.
+- **A cloud session can't run this script** (its proxy refuses `api.github.com`): release from the owner's machine.
+- `.github/workflows/release.yml` (the earlier route, with an Approve button) is no longer used: its `RELEASE_TOKEN`
+  secret was left to expire. To use it again, set a new fine-grained token in the `release` environment.
 
 ### Card and engine versions
 
