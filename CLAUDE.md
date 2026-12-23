@@ -77,17 +77,18 @@ timed windows, and compares every plan, decision, service call and warning with 
 
 ## Releases (every user-visible change)
 
-Full procedure: `docs/RELEASING.md` (read it when you release). **The single-CI release is the default** (used for 0.9.116): `tools/prepare_release.sh
-<version> --notes <file>` puts the version bump on the branch, CI passes on that commit, then `release.yml` (`prepared` on by default; optional
-`wait_main_ci`) merges after the owner's Approve and releases, in about a minute plus the wait. The card is part of this
-repository, so it is released with the integration. In short (the steps below describe the full flow):
+Full procedure: `docs/RELEASING.md` (read it when you release). **Releases run on the owner's machine with their `gh`
+login**: `tools/prepare_release.sh <version> --notes <file>` puts the version bump on the branch, CI passes on that commit,
+then `tools/release.sh <version> --app-notes <file> --prepared` merges and releases. The card is part of this repository, so
+it is released with the integration. In short:
 
 1. Branch from `main`, change with tests, run the checks, re-record the replay only if the change is meant to alter behaviour.
-2. Commit the notes as `release-notes/<version>.md` (starts `### Behaviour changes`, plain words). Push the branch; no PR is needed (the script opens or reuses one).
-3. `git fetch`, pick the next version after `main`'s `__version__`, tell the owner version, title and notes, and **wait for his yes in chat.**
-4. Start `release.yml` (ref `main`) with `actions_run_trigger`; the owner presses **Approve and deploy**. Don't merge or create
-   the release by hand. Tests-only or docs-only changes can merge without a release.
-5. A cloud session can't run `tools/release.sh` itself (no `gh` login there).
+2. Commit the notes as `release-notes/<version>.md` (starts `### Behaviour changes`, plain words).
+3. `git fetch`, pick the next version after `main`'s `__version__`, tell the owner version, title and notes, and **wait for his
+   yes in chat.** That yes is the only gate.
+4. Prepare, open the PR, let CI pass, run `tools/release.sh ... --prepared`. Don't merge or create the release by hand.
+   Tests-only or docs-only changes can merge without a release.
+5. A cloud session can't run `tools/release.sh` (no `gh` login there). `release.yml` is no longer used.
 
 ## Working routines
 
