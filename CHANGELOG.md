@@ -2,6 +2,14 @@
 
 Every release lists **Behaviour changes** (anything that changes what PowerEngine does to your system) first.
 
+## 0.9.275 (beta)
+
+### Behaviour changes
+None.
+
+### Fixed
+- New dashboard: a settings page (for example Tools and messages) no longer hides its settings, such as Notifications and announcements, when that group had been folded away before.
+
 ## 0.9.274 (beta)
 
 ### Behaviour changes
