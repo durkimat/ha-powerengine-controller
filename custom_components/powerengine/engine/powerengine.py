@@ -1223,6 +1223,7 @@ class Engine:
         hh = self.recorder.add(r)
         if hh is None:
             return
+        self._mark_free_costs(r)
         w = getattr(self, "_wlive", None)
         if w is not None:                              # for learning: outside and estimated battery temperature
             hh.temp_c = w.at(hh.start + timedelta(minutes=15))
@@ -1239,6 +1240,17 @@ class Engine:
             self._publish_costs()
         except Exception as err:
             self.log(f"Cost accounting failed for {hh.start.isoformat()}: {err!r}", level="WARNING")
+
+    def _mark_free_costs(self, r):
+        """Price as free any half-hour recorded before PowerEngine knew its session was on."""
+        try:
+            started = [w for w in r.free_windows if w.start <= r.now]
+            if started and self.costbook.mark_free(started):
+                n = self.costbook.revalue(**self._cost_params())
+                self.log(f"Free power: earlier half-hours marked as free; {n} re-valued")
+                self._refresh_months()
+        except Exception as err:
+            self.log(f"Could not mark free half-hours: {err!r}", level="WARNING")
 
     def _params(self, readings=None, conversion=True):
         """Planner/simulation parameters, with the measured battery efficiency once there is enough data.

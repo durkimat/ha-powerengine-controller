@@ -32,7 +32,7 @@ from .names import N
 from .tariff import Rates
 
 EVENT_SHARE_MIN = 0.03      # a half-hour with less of a grid event than this is not part of it
-METHOD_VERSION = 9        # 3: export rate falls back to your current one when history had none
+METHOD_VERSION = 10       # 3: export rate falls back to your current one when history had none
                           # 4: Axle exports also earn the export rate (EDF pays it on top of Axle's £1)
                           # 5: not used (day_scenarios() is computed live from the records, no re-value needed)
                           # 6: an Axle event's energy is costed at the overnight rate (battery, with losses) and the
@@ -44,6 +44,7 @@ METHOD_VERSION = 9        # 3: export rate falls back to your current one when h
 ENERGY_KEYS = ("grid_import", "grid_export", "solar", "house", "car", "battery_in", "battery_out", "b_e",
                "unallocated_src", "unallocated_sink", "correction_kwh")
 LAYERS = ("s0", "solar", "smart", "s3a", "s3b", "arbitrage", "stored", "actual", "standing", "unexplained")
+                          # 10: a free-power half-hour's import costs nothing (it was priced at the tariff)
 
 
 @dataclass
@@ -84,6 +85,8 @@ def process(rec: dict, rt: Rates, ledger: Ledger, sim: SimDefault, *, capacity: 
     """Value one half-hour. Updates the ledger and the default-battery simulation. Returns the record's values."""
     rte = eff * eff
     act, std, ovn, exp = rt.actual, rt.standard, rt.overnight, rt.export
+    if rec.get("free") and not event_share(rec):
+        act = 0.0                   # the meter still shows the tariff rate; the supplier charges nothing for it
     k = {f: rec.get(f, 0.0) or 0.0 for f in ("s_h", "s_c", "s_b", "s_e", "b_h", "b_c", "b_e", "g_h", "g_c", "g_b")}
     house = k["s_h"] + k["b_h"] + k["g_h"]
     car = k["s_c"] + k["b_c"] + k["g_c"]
