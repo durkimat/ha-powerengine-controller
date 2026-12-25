@@ -2,6 +2,15 @@
 
 Every release lists **Behaviour changes** (anything that changes what PowerEngine does to your system) first.
 
+## 0.9.276 (beta)
+
+### Behaviour changes
+
+- Costs: electricity imported during a free-power session now costs nothing. It was priced at the tariff rate.
+- Costs: if a session only reaches Home Assistant after it has started, the half-hours already recorded are marked as free and re-valued.
+- The plan headline says "Free power now until HH:MM" during a session instead of quoting a price.
+- Stored costs are re-valued once after this update, so earlier free sessions are corrected too.
+
 ## 0.9.275 (beta)
 
 ### Behaviour changes
