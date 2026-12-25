@@ -189,6 +189,10 @@ class KrakenTariff:
             return active, start, end
         return active or run.start <= now < run.end, run.start, run.end
 
+    def free_windows(self, state: StateFn) -> tuple[Window, ...]:
+        """Every free-electricity session the events list shows, including ones already over today."""
+        return tuple(parse_windows(self._attr(state, "free_power_events", "events")))
+
     # --- the smart-charge request (which entities and values to write) -------------------
 
     @staticmethod

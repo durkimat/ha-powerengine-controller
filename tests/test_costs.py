@@ -793,7 +793,8 @@ def test_free_power_half_hour_is_still_owned_whole():
     records = _scenario_records([(r1, RT1), (r_free, RT1)])
     sc = day_scenarios(records, capacity=10, eff=0.95, floor_soc=12, max_kw=5, includes_ev=False, standing=0.0)
     assert sc["none"] == pytest.approx(0.30)
-    assert sc["events_metered"] == pytest.approx(1.0 * 0.20, abs=0.001)
+    assert records[1]["v"]["act"] == 0 and records[1]["v"]["std"] > 0   # free to import, still worth the standard rate
+    assert sc["events_metered"] == pytest.approx(0.0, abs=0.001)
 
 
 def test_months_list_the_days_with_events_for_the_last_three_months(tmp_path):

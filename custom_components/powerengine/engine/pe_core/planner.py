@@ -628,9 +628,10 @@ def windows(plan: list[PlanSlot], tz=None, now: datetime | None = None) -> list[
     """
     out: list[dict] = []
     for ps in plan:
-        key = (ps.action, ps.reason, ps.target_soc, _manual(ps))
+        key = (ps.action, ps.reason, ps.target_soc, _manual(ps), ps.slot.free)
         same = out and (out[-1]["_key"] == key or (ps.action == GRID_CHARGE and out[-1]["action"] == GRID_CHARGE
-                                                  and out[-1].get("manual", False) == _manual(ps)))
+                                                  and out[-1].get("manual", False) == _manual(ps)
+                                                  and out[-1].get("free", False) == ps.slot.free))
         if same:
             w = out[-1]
             w["end"] = ps.slot.end
@@ -641,12 +642,15 @@ def windows(plan: list[PlanSlot], tz=None, now: datetime | None = None) -> list[
             out.append({"_key": key, "start": ps.slot.start, "end": ps.slot.end, "action": ps.action,
                         "reason": ps.reason, "target_soc": ps.target_soc, "prices": [_tariff_price(ps.slot)],
                         "soc_start": ps.soc_start, "soc_end": ps.soc_end, "cost": ps.cost,
-                        "estimated": ps.slot.price_estimated, **({"manual": True} if _manual(ps) else {})})
+                        "estimated": ps.slot.price_estimated, **({"manual": True} if _manual(ps) else {}),
+                        **({"free": True} if ps.slot.free else {})})
     for w in out:
         prices = [x for x in w.pop("prices") if x is not None]
         w.pop("_key")
         lo, hi = (min(prices), max(prices)) if prices else (None, None)
         w["price"] = _p(lo) if lo == hi else f"{_p(lo)}–{_p(hi)}"
+        if w.get("free"):
+            w["price"] = "free"
         w["from"], w["to"] = _hhmm(w["start"], tz), _hhmm(w["end"], tz)
         w["day"] = _day(w["start"], now, tz)
         end_day = _day(w["end"], now, tz)
@@ -670,6 +674,13 @@ def headline(plan: Plan) -> str:
     if not ws:
         return "No plan yet."
     now_w = ws[0]
+    if now_w.get("free"):
+        until = now_w["to"]
+        for w in ws[1:]:
+            if not w.get("free"):
+                break
+            until = w["to"]
+        return f"Free power now until {until}: nothing you import costs anything."
     nxt = next((w for w in ws[1:] if w["action"] in (GRID_CHARGE, FORCE_DISCHARGE, EXPORT)), None)
     if now_w["action"] in (GRID_CHARGE, FORCE_DISCHARGE, EXPORT) or nxt is None:
         nxt = now_w

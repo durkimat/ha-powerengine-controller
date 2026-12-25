@@ -214,6 +214,24 @@ class CostBook:
                 out.append(d)
         return out
 
+    def mark_free(self, windows) -> int:
+        """Flag stored half-hours that start inside a free-power session and weren't recorded as free: the session
+        can reach Home Assistant after it has begun. Returns how many changed; the caller then re-values."""
+        changed = 0
+        for w in windows:
+            day, last = self._local_day(w.start), self._local_day(w.end)
+            while day <= last:
+                records = self.day_records(day)
+                late = [x for x in records
+                        if not x.get("free") and w.start <= datetime.fromisoformat(x["start"]) < w.end]
+                for x in late:
+                    x["free"] = True
+                if late:
+                    _write_json(self._day_path(day), records)
+                    changed += len(late)
+                day += timedelta(days=1)
+        return changed
+
     def revalue(self, *, full: bool = False, capacity: float, eff: float, floor_soc: float, max_kw: float,
                 includes_ev: bool, axle_value: float = 1.0, grid_event_plus_export: bool = True) -> int:
         """Re-value the stored half-hours of the last REVALUE_DAYS (every one with `full`, for a change of method) in

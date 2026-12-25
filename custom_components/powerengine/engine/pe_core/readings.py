@@ -72,6 +72,7 @@ class Readings:
     free_active: bool = False
     free_start: datetime | None = None
     free_end: datetime | None = None
+    free_windows: tuple = ()          # every listed session (for costs: one can be announced late)
     offpeak_now: bool | None = None
     forecast_today_kwh: float | None = None
     forecast_tomorrow_kwh: float | None = None
@@ -266,6 +267,7 @@ def read(cfg: Config, get_state: GetState, now: datetime | None = None, tariff: 
 
     r.axle_active, r.axle_start, r.axle_end = events.read_event(state)
     r.free_active, r.free_start, r.free_end = tariff.read_free_sessions(state, r.now)
+    r.free_windows = tariff.free_windows(state)
     r.offpeak_now = tariff.read_offpeak(state)
 
     r.forecast_today_kwh = forecast.day_kwh(attr("solar_forecast_today", forecast.attribute))
