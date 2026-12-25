@@ -182,6 +182,14 @@ def entity_states(r: Readings | None, mode: ModeDecision, tz: tzinfo | None = No
         "in_smart_slot": slot is not None,
         "offpeak_now": r.offpeak_now,
     })
+    if r.free_state() == "active":     # nothing imported costs anything, whatever the tariff says
+        after = None if r.free_end is None else next(
+            (w.value for w in r.rates if w.start <= r.free_end < w.end), None)
+        out["state_import_rate"] = (0, {
+            **out["state_import_rate"][1], "pence": 0, "free": True,
+            "until": None if r.free_end is None else hhmm(r.free_end, tz),
+            "next_rate_pence": None if after is None else round(after * 100, 2),
+        })
     out["state_export_rate"] = (num(r.export_rate, 5), {
         "pence": None if r.export_rate is None else round(r.export_rate * 100, 2)})
 

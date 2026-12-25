@@ -11214,13 +11214,16 @@ function peNowStatus(states) {
   return { word, reason: word === "Active" ? "" : reason, problem: tone === "bad", tone, doing };
 }
 
-/** "Import 7p until 07:00 (then 30p) · Export 15p"; "" when no price is known. Pure. */
+/** "Import 7p until 07:00 (then 30p) · Export 15p", or the free-power line during a session; "" when no price is
+ * known. Pure. */
 function pePriceLine(states) {
   const imp = states && states[PE_NOW_IDS.importRate], exp = states && states[PE_NOW_IDS.exportRate];
   const a = (imp && imp.attributes) || {}, e = (exp && exp.attributes) || {};
   const p = (v) => `${Math.round(v * 100) / 100}p`;
   const parts = [];
-  if (typeof a.pence === "number") {
+  if (a.free) {
+    parts.push(`Free power now${a.until ? ` until ${a.until}` : ""}: importing costs nothing`);
+  } else if (typeof a.pence === "number") {
     let t = `Import ${p(a.pence)}`;
     if (a.until) t += ` until ${a.until}${typeof a.next_rate_pence === "number" ? ` (then ${p(a.next_rate_pence)})` : ""}`;
     parts.push(t);
