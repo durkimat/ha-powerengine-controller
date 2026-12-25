@@ -2,6 +2,13 @@
 
 Every release lists **Behaviour changes** (anything that changes what PowerEngine does to your system) first.
 
+## 0.9.277 (beta)
+
+### Behaviour changes
+
+- While a free-electricity session is on, the import price reads 0p instead of the tariff price. The Now card says "Free power now until 16:00: importing costs nothing". The old dashboard shows 0p.
+- The import rate sensor therefore also reads 0 during a session. Nothing about control or costs changes.
+
 ## 0.9.276 (beta)
 
 ### Behaviour changes

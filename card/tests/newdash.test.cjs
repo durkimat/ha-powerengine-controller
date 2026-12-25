@@ -36,6 +36,11 @@ test("price line", () => {
   assert.equal(h.pePriceLine({}), "");
 });
 
+test("the price line says so while power is free", () => {
+  const states = { [ids.importRate]: st(0, { pence: 0, free: true, until: "16:00" }), [ids.exportRate]: st(0.15, { pence: 15 }) };
+  assert.equal(h.pePriceLine(states), "Free power now until 16:00: importing costs nothing · Export 15p");
+});
+
 test("the sun is south and low at a December noon, east in a June morning, down at night", () => {
   const winter = h.peSunPosition(new Date(Date.UTC(2026, 11, 13, 12, 0)), 52.4, -1.9);
   assert.ok(winter.el > 13 && winter.el < 16, String(winter.el));

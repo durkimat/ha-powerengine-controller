@@ -90,3 +90,14 @@ def test_the_free_power_tile_says_what_the_switches_run_for_free_power_are_doing
     assert none["detail"] == f"until {ends}"
     later = read(CONFIG, get_state(STATES), NOW)                                                       # no session now
     assert "detail" not in entity_states(later, PASSIVE, BST, None, None, loads)["state_free_power"][1]
+
+
+def test_the_import_rate_reads_nothing_while_power_is_free():
+    end = NOW + timedelta(hours=1)
+    st = {**STATES, "binary_sensor.free_now": S("on"), "sensor.free_start": S((NOW - timedelta(hours=1)).isoformat()),
+          "sensor.free_end": S(end.isoformat())}
+    state, attrs = entity_states(read(CONFIG, get_state(st), NOW), PASSIVE, BST)["state_import_rate"]
+    assert state == 0 and attrs["pence"] == 0 and attrs["free"] is True
+    assert attrs["until"] == end.astimezone(BST).strftime("%H:%M")
+    paid = entity_states(read(CONFIG, get_state(), NOW), PASSIVE, BST)["state_import_rate"][1]
+    assert paid["pence"] == 30.28 and "free" not in paid
