@@ -510,6 +510,12 @@ def _house_import(ps: PlanSlot) -> float:
 
 def _why(i: int, a: str, src: list[PlanSlot], acts: list[str], cheap: list[bool], p: Params, now, tz) -> str:
     s = src[i].slot
+
+    def bought(x: Slot) -> str:
+        return "for nothing" if p.free_enabled and x.free else f"at {_p(_tariff_price(x))}"
+
+    if a == GRID_CHARGE and p.free_enabled and s.free:
+        return "fill the battery while it costs nothing"
     if a == GRID_CHARGE and car_slot(s, p) and p.fill_when_cheap and (_tariff_price(s) or 1) * 100 <= p.cheap_cap_p:
         top = 100 if s.overnight else p.buffer_target
         return f"car smart-charge slot ({_slot_p(s)}): charge the battery too, up to {top:.0f}%"
@@ -529,7 +535,7 @@ def _why(i: int, a: str, src: list[PlanSlot], acts: list[str], cheap: list[bool]
     if a == EXPORT:
         for j in range(i + 1, len(src)):
             if acts[j] == GRID_CHARGE and cheap[j]:
-                return (f"sell at {_p(s.export)}, buy back at {_p(_tariff_price(src[j].slot))} from "
+                return (f"sell at {_p(s.export)}, buy back {bought(src[j].slot)} from "
                         f"{_when(src[j].slot.start, now, tz)}")
         return f"sell at {_p(s.export)}: stored energy is worth more sold than used"
     if a == HOLD:

@@ -202,7 +202,7 @@ def build_slots(r: Readings, solar: list[dict] | list[ForecastPoint] | None, pro
         solar_by_slot[slot_start(point.start)] = point.kwh
 
     axle = [Window(r.axle_start, r.axle_end)] if r.axle_start and r.axle_end else []
-    free = [Window(r.free_start, r.free_end)] if r.free_start and r.free_end else []
+    free = r.free_sessions()
 
     window = overnight_window(cheap_tods(rates, tz))
 

@@ -313,7 +313,7 @@ class Observer:
             ev("free_start" if r.free_active else "free_end",
                "A free-power session started" if r.free_active else "The free-power session ended")
         self.prev["free_active"] = r.free_active
-        fsig = [r.free_start.timestamp() if r.free_start else None, r.free_end.timestamp() if r.free_end else None]
+        fsig = [t.timestamp() for w in r.free_sessions() for t in (w.start, w.end)]
         committed, changed = self._settle("free", fsig, ts, DEBOUNCE_S)
         if changed and any(fsig) and not (was_free is not None and r.free_active != was_free):
             ev("event_changed", "A free-power session was announced or changed")

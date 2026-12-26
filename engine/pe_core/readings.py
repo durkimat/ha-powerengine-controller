@@ -125,6 +125,20 @@ class Readings:
             return "scheduled"
         return "idle"
 
+    def free_sessions(self) -> list[Window]:
+        """Every announced session still running or to come, so a plan covers all of them and not just the next.
+        Parts that touch are joined before the finished ones are dropped."""
+        listed = list(self.free_windows)
+        if self.free_start and self.free_end:
+            listed.append(Window(self.free_start, self.free_end))
+        out: list[Window] = []
+        for w in sorted(listed, key=lambda w: w.start):
+            if out and w.start <= out[-1].end:
+                out[-1] = Window(out[-1].start, max(out[-1].end, w.end))
+            else:
+                out.append(Window(w.start, w.end))
+        return [w for w in out if w.end > self.now]
+
     def free_state(self) -> str:
         if self.free_active:
             return "active"

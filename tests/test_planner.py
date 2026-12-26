@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from pe_core.decide import FORCE_DISCHARGE, GRID_CHARGE, HOLD, SELF_USE
+from pe_core.decide import EXPORT, FORCE_DISCHARGE, GRID_CHARGE, HOLD, SELF_USE
 from pe_core.forecast import SLOT, Slot
 from pe_core.planner import Params, PlanSlot, headline, make_plan, simulate, step
 
@@ -354,3 +354,12 @@ def test_event_with_enough_battery_has_no_precharge():
     plan = make_plan(slots, 60.0, Params(capacity_kwh=18, arbitrage=True, axle_kw=4.8), t0, strategy="optimiser")
     assert all(ps.action != GRID_CHARGE for ps in plan.slots[:4])
     assert all(ps.action == FORCE_DISCHARGE for ps in plan.slots[4:6])
+
+
+def test_free_power_is_never_described_with_a_price():
+    from pe_core.planner import _why
+    src = [PlanSlot(s, GRID_CHARGE, "") for s in day(free={0})[:2]]
+    acts = [GRID_CHARGE, EXPORT]
+    assert _why(0, GRID_CHARGE, src, acts, [False, False], P, T0, None) == "fill the battery while it costs nothing"
+    back = _why(0, EXPORT, list(reversed(src)), [EXPORT, GRID_CHARGE], [True, True], P, T0, None)
+    assert "buy back for nothing from" in back

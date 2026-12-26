@@ -2,6 +2,13 @@
 
 Every release lists **Behaviour changes** (anything that changes what PowerEngine does to your system) first.
 
+## 0.9.278 (beta)
+
+### Behaviour changes
+
+- Every announced free-electricity session is now planned, not only the next one. A later session (tomorrow evening's, say) shows in the forecast as free, so decisions before it take it into account.
+- The plan no longer gives a price for charging during a free session: it says "fill the battery while it costs nothing".
+
 ## 0.9.277 (beta)
 
 ### Behaviour changes
