@@ -161,9 +161,9 @@ def build(inp: StepInput, settings: V2Settings, learned: dict | None = None) -> 
         sun[slot_start(pt.start)] = (lo, mid, hi)
 
     axle = Window(r.axle_start, r.axle_end) if r.axle_start and r.axle_end else None
-    free = Window(r.free_start, r.free_end) if r.free_start and r.free_end else None
+    free = r.free_sessions()
     dispatches = sorted(r.dispatches, key=lambda w: w.start)
-    windows = list(dispatches) + [w for w in (axle, free) if w]
+    windows = list(dispatches) + ([axle] if axle else []) + free
     cuts = _cuts(now, end, windows, MAX_SEGMENT_MIN)
 
     rates = sorted(r.rates, key=lambda w: w.start)
@@ -221,7 +221,7 @@ def build(inp: StepInput, settings: V2Settings, learned: dict | None = None) -> 
                     prob = inp.slot_certainty(disp.start, seen_t) if inp.slot_certainty else 1.0
                     prob = min(1.0, max(0.0, float(prob)))
         is_event = bool(settings.events and _in(axle, mid_t))
-        is_free = bool(settings.free_power and _in(free, mid_t))
+        is_free = bool(settings.free_power and any(_in(w, mid_t) for w in free))
         if is_free:
             import_p, slot_import, prob = 0.0, None, None
         event_p = settings.event_value_p + (export_p if settings.event_plus_export else 0.0) if is_event else 0.0

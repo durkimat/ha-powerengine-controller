@@ -1888,7 +1888,8 @@ class Engine:
         charging), and the half-hour while it charges: the plan assumes the charge ends by the end of the running
         half-hour, so a car still charging in the next one gets a new plan."""
         return (len(r.rates), r.rates[0].start if r.rates else None,
-                tuple((w.start, w.end) for w in r.dispatches), r.axle_start, r.axle_end, r.free_start, r.free_end,
+                tuple((w.start, w.end) for w in r.dispatches), r.axle_start, r.axle_end,
+                tuple((w.start, w.end) for w in r.free_sessions()),
                 self.profile.days if self.profile else None, json.dumps(self.cfg.safety, sort_keys=True),
                 json.dumps(self.cfg.features, sort_keys=True), json.dumps(self.cfg.system, sort_keys=True),
                 r.ev_state(),

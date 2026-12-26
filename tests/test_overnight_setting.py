@@ -147,6 +147,7 @@ def test_the_plan_signature_includes_the_system_settings(monkeypatch):
         s = SimpleNamespace(profile=None, cfg=SimpleNamespace(safety={}, features={}, system=system),
                             _active_override=lambda: None)
         r = SimpleNamespace(rates=[], dispatches=[], axle_start=None, axle_end=None, free_start=None, free_end=None,
+                            free_sessions=lambda: [],
                             now=datetime(2026, 10, 5, 12, 0, tzinfo=timezone.utc), ev_state=lambda: "idle")
         return pe.PowerEngine._plan_signature(s, r)
     assert sig({"overnight_window": "learned"}) != sig({"overnight_window": "fixed"})

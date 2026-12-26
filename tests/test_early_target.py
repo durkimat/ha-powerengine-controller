@@ -111,6 +111,7 @@ def test_plan_signature_changes_with_the_car_and_the_half_hour_while_it_charges(
                            _active_override=lambda: None)
     def sig(state, minute):
         r = SimpleNamespace(rates=[], dispatches=[], axle_start=None, axle_end=None, free_start=None, free_end=None,
+                            free_sessions=lambda: [],
                             now=datetime(2026, 10, 4, 19, minute, tzinfo=timezone.utc), ev_state=lambda: state)
         return pe.PowerEngine._plan_signature(stub, r)
     assert sig("plugged_in", 5) == sig("plugged_in", 35)                  # not charging: the half-hour doesn't matter

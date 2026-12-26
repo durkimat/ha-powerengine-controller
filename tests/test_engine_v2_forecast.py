@@ -317,3 +317,18 @@ def test_a_live_price_still_showing_the_last_half_hour_is_not_believed():
     inp.readings.import_rate = CHEAP                       # the live price entity has not moved on yet
     fc = F.build(inp, ST)
     assert fc.segments[0].import_p == pytest.approx(30.28) and fc.segments[0].slot_prob is None
+
+
+def test_every_announced_free_session_is_planned_not_only_the_next():
+    now = at(16)
+    tonight = Window(at(23), at(6, day=1))
+    parts = (Window(at(23), at(0, day=1)), Window(at(0, day=1), at(6, day=1)), Window(at(22, day=1), at(23, day=1)))
+    r = replace(make(now).readings, free_start=tonight.start, free_end=tonight.end, free_windows=parts)
+    assert r.free_sessions() == [tonight, parts[2]]
+    mid = replace(r, now=at(0, 30, day=1))
+    assert mid.free_sessions()[0] == tonight          # a finished part doesn't move the start of the run
+    f = F.build(replace(make(now), readings=r), ST)
+    free = [s for s in f.segments if s.free]
+    assert {s.start for s in free} >= {at(23), at(22, day=1), at(22, 30, day=1)}
+    assert all(s.import_p == 0 for s in free)
+    assert not any(s.free for s in f.segments if at(6, day=1) <= s.start < at(22, day=1))
