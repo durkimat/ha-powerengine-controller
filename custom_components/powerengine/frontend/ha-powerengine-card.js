@@ -7,7 +7,7 @@
  * an HA event; the app validates, writes config.yaml (with a backup) and
  * reports the result.
  */
-const CARD_VERSION = "0.9.282";
+const CARD_VERSION = "0.9.283";
 const VERSION_SENSOR = "sensor.pe_diag_version";
 const MODE_SENSOR = "sensor.pe_state_operation_mode";
 const CATALOGUE_SENSOR = "sensor.pe_map_catalogue";
@@ -12486,7 +12486,8 @@ function peHeatSupply(v, cfg, model, B, cop) {
 }
 
 function peHeatUpfront(v, cfg, B) {
-  return Math.max(0, v.hpCost - v.grant) - v.boiler + (B > cfg.battery ? B * v.price + v.fit - v.old : 0);
+  return Math.max(0, v.hpCost - v.grant) - v.boiler - (v.aircon || 0) + (v.cooling || 0)     // air-con not bought, cooling added
+    + (B > cfg.battery ? B * v.price + v.fit - v.old : 0);
 }
 
 /** Pounds a year of selling profit the heat pump takes, on today's battery. */
@@ -12519,6 +12520,9 @@ const PE_HEAT_SLIDERS = [["Heat pump"],
   ["cop", "Average COP over a year", 2.5, 4.8, 0.1], ["hpCost", "Installed price", 6000, 18000, 250, "£"],
   ["grant", "Government grant", 0, 9000, 250, "£"], ["boiler", "New boiler you'd avoid buying", 0, 4000, 250, "£"],
   ["shift", "Heating run in cheap hours", 20, 70, 5, "", "%"],
+  ["Summer cooling"],
+  ["aircon", "Separate air-con you'd otherwise buy", 0, 12000, 250, "£"],
+  ["cooling", "Extra to make the heat pump cool", 0, 10000, 250, "£"],
   ["Your gas"],
   ["gas", "Gas used a year", 4000, 40000, 250, "", " kWh"], ["eff", "Boiler efficiency", 70, 95, 1, "", "%"],
   ["gasP", "Gas price", 3, 15, 0.01, "", "p"], ["gasS", "Gas standing charge", 0, 60, 1, "", "p/day"],
@@ -12540,7 +12544,7 @@ const peHeatGbp = (x) => (x < 0 ? "−£" : "£") + Math.abs(Math.round(x)).toLo
 function peHeatDefaults(data, gas, year) {
   const d = data || {}, g = gas || {};
   const round = (x, step) => +(Math.round(x / step) * step).toFixed(2);
-  return { cop: 3.5, hpCost: 12000, grant: 7500, boiler: 0, shift: 35,
+  return { cop: 3.5, hpCost: 12000, grant: 7500, boiler: 0, shift: 35, aircon: 0, cooling: 0,
     gas: year ? round(year.gas, 250) : 12000, eff: 85, gasP: g.price ?? 6.5, gasS: g.standing ?? 32,
     cheap: d.cheap_p ?? 7, peak: d.peak_p ?? 28, exp: d.export_p ?? 15, hours: d.cheap_hours ?? 6,
     house: round(d.house_day_kwh ?? 10, 0.5), solar: round(d.solar_year_kwh_day ?? 0, 0.5),
@@ -12694,8 +12698,10 @@ class PowerEngineHeatpumpCard extends (typeof HTMLElement !== "undefined" ? HTML
       const cost = peHeatUpfront(v, cfg, x.B);
       return `<div class="col${wins ? " win" : ""}"><h3>${title}: ${x.B} kWh</h3><p>${note}${wins ? " · <b>further ahead</b>" : ""}</p>`
         + tile("Saving a year", peHeatGbp(x.save), "against gas, running costs", x.save > 0 ? "ok" : "bad")
-        + tile("Up-front cost", peHeatGbp(cost), `heat pump${x.B > NOW ? " and new battery" : ""}, after grant`)
-        + tile("Pays back in", x.save > 0 ? `${Math.max(0, cost / x.save).toFixed(1)} years` : "never", "up-front cost against the yearly saving")
+        + tile(cost < 0 ? "Up-front saving" : "Up-front cost", peHeatGbp(Math.abs(cost)),
+          `heat pump${x.B > NOW ? " and new battery" : ""}, after grant${v.aircon || v.cooling ? ", compared with buying air-con" : ""}`)
+        + tile("Pays back in", cost <= 0 && x.save >= 0 ? "at once" : x.save > 0 ? `${(cost / x.save).toFixed(1)} years` : "never",
+          v.aircon || v.cooling ? "extra cost over air-con against the yearly saving" : "up-front cost against the yearly saving")
         + tile(`After ${v.years} years`, `${peHeatGbp(Math.abs(x.gain))} ${x.gain >= 0 ? "ahead" : "behind"}`, "savings less up-front cost", x.gain >= 0 ? "ok" : "bad")
         + "</div>";
     };
@@ -12714,7 +12720,7 @@ class PowerEngineHeatpumpCard extends (typeof HTMLElement !== "undefined" ? HTML
     q(".notes").textContent = `Gas a year starts ${from}. Hot water ${cfg.hotWater.toFixed(1)} kWh of gas a day, kept in a cylinder. `
       + `Heat loss about ${((model.perDegree * v.eff) / 2400).toFixed(2)} kW per degree. Outside temperatures: the last year where you live. `
       + `House use, solar and prices from PowerEngine's records. Battery as configured, no ageing. Installed price, grant and battery price are `
-      + `UK guide figures, not quotes. ${v.smart ? `Counting on ${v.smart}% of the smart slots you've had lately.` : "Not counting on any smart slots."} This is a simplified sum, not a half-hour replay. ${this._gas.note}`;
+      + `UK guide figures, not quotes. ${v.aircon || v.cooling ? "Cooling's own running cost is left out, taking it as much the same either way. An air-to-water heat pump on radiators gives little cooling: it needs fan coils. " : ""}${v.smart ? `Counting on ${v.smart}% of the smart slots you've had lately.` : "Not counting on any smart slots."} This is a simplified sum, not a half-hour replay. ${this._gas.note}`;
   }
 
   _supply(v, cfg, run) {

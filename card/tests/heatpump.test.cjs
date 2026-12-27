@@ -111,3 +111,10 @@ test("the pump takes from what you sell now, as far as the smart slots last", ()
   assert.ok(lost > 60 && lost < 200, String(lost));
   assert.ok(h.peHeatSellingLost(v, c, model, 3.5) < lost);
 });
+
+test("air-con you'd buy anyway comes off the up-front cost, and cooling extras go on", () => {
+  const v = h.peHeatDefaults(data, {}, { gas: 15000 });
+  assert.deepEqual([v.aircon, v.cooling], [0, 0]);
+  assert.equal(h.peHeatUpfront({ ...v, aircon: 7500 }, cfg, 18), -3000);
+  assert.equal(h.peHeatUpfront({ ...v, aircon: 7500, cooling: 3000 }, cfg, 18), 0);
+});
