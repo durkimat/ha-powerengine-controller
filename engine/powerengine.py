@@ -151,6 +151,7 @@ from pe_core.simhistory import History, months_wanted, parse_upload
 from pe_core.simjob import SimContext, SimStore
 from pe_core.simjob import run as sim_run
 from pe_core.simulate import SimBattery
+from pe_core.simulator import scenarios
 from pe_core.slots import DEFAULT_MIN_CHARGE_MIN, SlotTracker, learn_min_charge
 from pe_core.smartcharge import SmartCharger, ask_message, worth_asking
 from pe_core.status import entity_states, short
@@ -4640,6 +4641,7 @@ class Engine:
                     took = (datetime.now(timezone.utc) - self._sim_began).total_seconds()
                     self.log(f"Simulator: done in {took:.0f} s ({self._sim_steps} steps)")
                     self._sim_publish()
+                    self._heat_publish()                      # the tariffs' prices are freshest now
                     self._sim_notify(out)
                     return
         except StopIteration:
@@ -4747,6 +4749,12 @@ class Engine:
                 hours = weather.hours
             days = {d: cb.day_records(date.fromisoformat(d)) for d in cb.trusted_days()[-heatmodel.RECENT_DAYS:]}
             data = heatmodel.build(days, cb.window(), tz, self._params(), hours, today)
+            store = SimStore(self._sim_folder())
+            window = ((store.summary or {}).get("windows") or {}).get("30") or {}
+            ranking = [r["id"] for r in window.get("ranking", [])]
+            products = store.catalogue.get("products", [])
+            data["tariffs"] = heatmodel.tariff_prices(scenarios(products), ranking, store.rate_cache, products,
+                                                      datetime.now(timezone.utc), tz)
             self._publish_state("cost_heat_model", today.isoformat(), data)
         except Exception as err:
             self.log(f"Heat pump simulator figures failed: {err!r}", level="WARNING")

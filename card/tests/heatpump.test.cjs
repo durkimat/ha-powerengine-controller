@@ -45,3 +45,54 @@ test("a better COP costs less, and a battery too dear to repay is not the best",
   const cheap = h.peHeatRun({ ...v, price: 0, fit: 0 }, cfg);
   assert.ok(cheap.bests[1].B > 18);
 });
+
+test("the cheapest day fills at the cheap price and empties at the dear one", () => {
+  const price = Array.from({ length: 48 }, (_, i) => (i < 12 ? 7 : 28)), load = Array(48).fill(0.5);
+  const none = h.peHeatCheapestDay(load, price, 15, 0, 5, 1, false);
+  assert.ok(Math.abs(none - (6 * 7 + 18 * 28) / 100) < 1e-9);
+  const big = h.peHeatCheapestDay(load, price, 15, 30, 5, 1, false);
+  assert.ok(Math.abs(big - (24 * 7) / 100) < 0.2, String(big));
+  assert.ok(h.peHeatCheapestDay(load, price, 15, 30, 5, 1, true) < big);          // selling the spare
+  const flat = h.peHeatCheapestDay(load, Array(48).fill(20), 15, 30, 5, 0.9, false);
+  assert.ok(Math.abs(flat - 4.8) < 1e-9);
+});
+
+test("other tariffs are compared on the same house, cheapest first", () => {
+  const prices = Array.from({ length: 48 }, (_, i) => (i < 12 ? 7 : 28));
+  const v = h.peHeatDefaults(data, {}, { gas: 15000 });
+  const rows = h.peHeatTariffs(v, cfg, { own: { prices, without_slots: prices, standing_p: 50 },
+    tariffs: [{ name: "Flat", prices: Array(48).fill(25), standing_p: 50 }] }, 30);
+  assert.equal(rows.length, 2);
+  assert.equal(rows[rows.length - 1].name, "Flat");
+  assert.ok(rows[0].big <= rows[0].keep);
+});
+
+test("keeping gas is priced the same way as the tariffs", () => {
+  const prices = Array(48).fill(20);
+  const v = h.peHeatDefaults(data, {}, { gas: 15000 });
+  const gas = { months: Array(12).fill(80) };
+  const dear = h.peHeatKeepingGas(v, cfg, { own: { prices, standing_p: 50 } }, gas);
+  const cheap = h.peHeatKeepingGas(v, cfg, { own: { prices: Array(48).fill(10), standing_p: 50 } }, gas);
+  assert.ok(dear > cheap && cheap > 960);
+});
+
+test("smart slots bring the day rate down only as far as you expect to keep them", () => {
+  const without = Array.from({ length: 48 }, (_, i) => (i < 12 ? 7 : 28)), withSlots = without.map((p) => (p === 28 ? 18 : p));
+  const d = { own: { prices: withSlots, without_slots: without, standing_p: 50 } };
+  assert.ok(Math.abs(h.peHeatSlotDiscount(d) - 10) < 1e-9);
+  const v = h.peHeatDefaults(data, {}, { gas: 15000 });
+  assert.equal(v.smart, 0);
+  assert.equal(h.peHeatWithSlots(v, d).peak, 28);
+  const half = h.peHeatWithSlots(v, d, 50);
+  assert.ok(Math.abs(half.peak - 23) < 1e-9);
+  assert.ok(Math.abs(half.share - 5 / 21) < 1e-9);
+});
+
+test("the supply adds up, and a bigger battery buys less at the day rate", () => {
+  const v = h.peHeatDefaults(data, {}, { gas: 15000 });
+  const model = h.peHeatModel(v, cfg);
+  const total = (B) => h.peHeatSupply(v, cfg, model, B, 3.5).reduce((a, m) => a + m.day, 0);
+  assert.ok(total(18) > total(30) && total(30) >= 0);
+  const jan = h.peHeatSupply(v, cfg, model, 18, null)[0];
+  assert.ok(Math.abs(jan.cheap + jan.battery + jan.solar + jan.slot + jan.day - 31 * (cfg.night + v.house)) < 1);
+});

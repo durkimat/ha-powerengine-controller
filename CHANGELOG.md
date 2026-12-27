@@ -2,6 +2,22 @@
 
 Every release lists **Behaviour changes** (anything that changes what PowerEngine does to your system) first.
 
+## 0.9.281 (beta)
+
+### Behaviour changes
+
+None to how your battery, inverter or car are controlled.
+
+### Heat pump page
+
+- The tiles are now in two columns, **Keep your battery** and **Best new battery**, each with its own saving, up-front cost, payback and amount ahead or behind, so a new battery's cost no longer changes one payback figure without saying so.
+- New **Other tariffs with a heat pump** comparison: a year's electricity on your tariff (with and without the smart slots you've had), the cheapest tariffs from the Tariff simulator and any made for heat pumps, each with your battery and the best new one, against keeping gas. It uses each tariff's prices over the last month.
+- New **Smart slots you keep getting** slider, 0 to 100% of what you've had over the last month. It changes the whole page and starts at 0%, so nothing relies on them unless you say.
+- New graph: **bought at the day rate, by battery size**, with and without smart slots.
+- New graph: **where your electricity comes from** month by month, for any battery size.
+
+These are simplified estimates using typical days, not a half-hour replay.
+
 ## 0.9.280 (beta)
 
 ### Behaviour changes

@@ -35,3 +35,27 @@ def test_build_with_nothing_recorded_still_gives_the_battery():
                           date(2026, 12, 27))
     assert (out["battery_kwh"], out["charge_kw"], out["usable"], out["cheap_hours"]) == (18, 5, 0.9, None)
     assert len(out["temps"]["values"]) == 365
+
+
+def test_your_prices_with_and_without_smart_slots():
+    day = _day(date(2026, 9, 1))
+    for r in day:
+        r["v"] |= {"act": 0.07, "std": 0.28}
+        r["standing"] = 0.5
+    out = heatmodel.own_prices({"2026-09-01": day}, TZ)
+    assert out["own"]["prices"][20] == 7.0 and out["own"]["without_slots"][20] == 28.0
+    assert out["own"]["standing_p"] == 50.0
+    assert round(sum(out["house_shape"]), 2) == 1.0
+
+
+def test_tariff_prices_come_from_the_held_rates():
+    ref = {"supplier": "x", "tariff": "E-1R-A-A", "product": "A", "name": "A"}
+    scns = [{"id": "current", "import": None},
+            {"id": "x:A", "name": "A (your export rate)", "import": ref, "export": None, "notes": ""},
+            {"id": "x:B", "name": "B", "import": {**ref, "tariff": "none"}, "export": None, "notes": ""}]
+    held = {"x__E-1R-A-A__standard-unit-rates": {"windows": [{"from": "2026-01-01T00:00:00Z", "to": None, "p": 20.0}]},
+            "x__E-1R-A-A__standing-charges": {"windows": [{"from": "2026-01-01T00:00:00Z", "to": None, "p": 45.0}]}}
+    out = heatmodel.tariff_prices(scns, ["current", "x:A", "x:B"], lambda k: held.get(k, {}), [],
+                                  datetime(2026, 12, 27, tzinfo=TZ), TZ)
+    assert [t["name"] for t in out] == ["A (your export rate)"]           # one without rates is left out
+    assert out[0]["prices"] == [20.0] * 48 and out[0]["standing_p"] == 45.0 and out[0]["export_p"] is None
