@@ -2,6 +2,12 @@
 
 Every release lists **Behaviour changes** (anything that changes what PowerEngine does to your system) first.
 
+## 0.9.279 (beta)
+
+### Behaviour changes
+
+- The savings chart's event column is named after what happened in the period: "Free power" when only free sessions moved money, "Axle" for a grid event alone, and "Axle & free power" ("Events" on a narrow screen) for both. Before, a narrow screen showed "Axle" even when the money was all free power. No figures change.
+
 ## 0.9.278 (beta)
 
 ### Behaviour changes
