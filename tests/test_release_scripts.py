@@ -190,7 +190,7 @@ def test_prepare_brings_the_integration_up_to_date_with_the_new_version(repos):
     (work / "card/ha-powerengine-card.js").write_text('const CARD_VERSION = "0.0.1";\n')
     for name in ("new/menu.js", "new/page.js", "new/picture.js", "new/picture-acts.js", "new/picture-life.js",
                  "new/now.js", "new/today.js",
-                 "new/money.js", "vendor/three.min.js",
+                 "new/money.js", "new/heatpump.js", "vendor/three.min.js",
                  "vendor/three.LICENSE"):
         (work / "card" / name).parent.mkdir(exist_ok=True)
         (work / "card" / name).write_text(f"// {name}\n")

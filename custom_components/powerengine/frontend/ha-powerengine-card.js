@@ -12254,7 +12254,7 @@ function peHeatDays(gas, temps) {
 /** A year of gas from the days there are: hot water from the warm days, heating per degree from the rest. */
 function peHeatGasYear(days, months) {
   const warm = days.filter((d) => d[0] >= PE_HEAT_BASE).map((d) => d[1]).sort((a, b) => a - b);
-  const hotWater = warm.length >= 5 ? warm[Math.floor(warm.length / 2)] : 5;
+  const hotWater = warm.length >= 5 ? warm[Math.floor(warm.length / 4)] : 5;   // low quartile: some warm days still heat
   const cold = days.filter((d) => d[0] < PE_HEAT_BASE - 1);
   if (cold.length < 30) return null;
   const sum = cold.reduce((a, d) => a + (PE_HEAT_BASE - d[0]), 0);
