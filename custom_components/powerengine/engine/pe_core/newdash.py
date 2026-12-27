@@ -174,7 +174,9 @@ def build(views: list[dict]) -> list[dict]:
             folded += _fold(name, cards)
         else:
             pages.append(_row(name, _health_icon(name), cards + (inverter if name.startswith("Inverter") else [])))
-    tools = [_row("Simulator", "mdi:scale-balance", flat("simulator")), _row("Tests", "mdi:test-tube", flat("tests"))]
+    tools = [_row("Simulator", "mdi:scale-balance", flat("simulator")),
+             _row("Heat pump", "mdi:heat-pump-outline", flat("heatpump")),
+             _row("Tests", "mdi:test-tube", flat("tests"))]
     menus = [_menu(plans, "The plan"), _menu(pages, "Health"), _menu(tools, "Tools")]
     diagnostics = [m for m in menus if m["rows"]] + _fold("Engines compared, same day", compare) + folded
     return [

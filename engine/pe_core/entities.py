@@ -191,6 +191,7 @@ COST_ENTITIES: tuple[EntityDef, ...] = (
               {"icon": "mdi:transit-connection-variant"}),
     EntityDef("sensor", "cost_simulator", "Tariff simulator", {"icon": "mdi:scale-balance"}),
     EntityDef("sensor", "cost_simulator_year", "Tariff simulator (year, heat pump)", {"icon": "mdi:scale-balance"}),
+    EntityDef("sensor", "cost_heat_model", "Heat pump simulator figures", {"icon": "mdi:heat-pump-outline"}),
     EntityDef("sensor", "cost_engines", "Engines compared, same day", {"icon": "mdi:compare-horizontal"}),
     EntityDef("sensor", "diag_opt_tests", "Optimisation tests", {"icon": "mdi:flask-outline"}),
     EntityDef("sensor", "event_last", "Last special event", {**MONEY, "icon": "mdi:star-outline"}),

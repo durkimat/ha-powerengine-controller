@@ -34,6 +34,7 @@ from pe_core import (
     frozen,
     gridcheck,
     hapackage,
+    heatmodel,
     inuse,
     outagefill,
     ramcontrol,
@@ -163,6 +164,7 @@ from pe_core.v2history import KEEP_DAYS as V2_HISTORY_KEEP_DAYS
 from pe_core.v2history import V2History
 from pe_core.verification import active_refusal
 from pe_core.weather import Weather
+from pe_core.weather import quick_get as heat_get
 from pe_core.wizard import wizard_info
 
 HEARTBEAT_SECONDS = 60
@@ -176,6 +178,7 @@ COMPARE_START = "03:20:00"         # after the low-write study: the same-day eng
 COMPARE_POLL_S = 300              # how often the app looks at that process
 LOWWRITE_SLICE = 3                # new days planned per pass (about a second each); more passes follow a minute apart
 SIM_START = "01:30:00"            # after the midnight jobs (00:05-00:20), well before the morning
+HEAT_AT = "01:10:00"           # heat pump simulator figures: before the overnight simulator run
 SIM_SLICE_SECONDS = 2.0           # work per callback, then hand the thread back for a second
 CONTROL_STRATEGY = "rolling"      # "rolling" | "block": decided by #44 (EEPROM writes) before Active ships
 BATTERY_VOLTS = 52.0              # nominal, for converting power to the inverter's current settings
@@ -425,6 +428,9 @@ class Engine:
         self.host.call_daily(self._sim_start, SIM_START)                  # tariff Simulator: heavy work, overnight only
         self.host.call_daily(self._lowwrite_start, LOWWRITE_START)         # low-write study: shadow accounting only
         self.host.call_later(lambda kwargs: self._sim_publish(), 20)
+        if not self._demo:                                       # heat pump simulator: what its card starts from
+            self.host.call_later(self._heat_publish, 35)
+            self.host.call_daily(self._heat_publish, HEAT_AT)
         self.host.call_later(lambda kwargs: self._lowwrite_publish(), 25)
         if not self._demo:                                       # engine comparison: yesterday, replayed apart
             self.host.call_daily(self._compare_start, COMPARE_START)
@@ -4723,6 +4729,27 @@ class Engine:
         self.log(f"Simulator: settings saved by {self._user_name(data)}")
         self.host.fire_event("pe_sim_result", ok=True, message="Saved. Tonight's run includes them.")
         self._sim_publish()
+
+    def _heat_publish(self, kwargs=None):
+        """The heat pump card's starting figures. Temperatures for days already held aren't asked for again."""
+        if self.cfg is None or self.costbook is None or not self.cfg.features.get("tariff_simulator", True):
+            return
+        try:
+            cb, today, tz = self.costbook, self._today(), self.tz or timezone.utc
+            hours: dict = {}
+            weather = self._sim_context().weather
+            if weather is not None:
+                try:
+                    if weather.fill(today - timedelta(days=365), today - timedelta(days=1), today, get=heat_get):
+                        weather.save()
+                except Exception as err:
+                    self.log(f"Heat pump simulator: couldn't fetch outside temperatures: {err!r}", level="WARNING")
+                hours = weather.hours
+            days = {d: cb.day_records(date.fromisoformat(d)) for d in cb.trusted_days()[-heatmodel.RECENT_DAYS:]}
+            data = heatmodel.build(days, cb.window(), tz, self._params(), hours, today)
+            self._publish_state("cost_heat_model", today.isoformat(), data)
+        except Exception as err:
+            self.log(f"Heat pump simulator figures failed: {err!r}", level="WARNING")
 
     def _sim_publish(self):
         store = getattr(self, "_sim_store", None) or SimStore(self._sim_folder())

@@ -24,7 +24,7 @@ you know it worked before moving on.
 > Keep this guide current: any release that adds or changes a setup step
 > updates this file in the same pull request.
 
-**Version this guide matches:** 0.9.279 (beta; Passive by default, Active available)
+**Version this guide matches:** 0.9.280 (beta; Passive by default, Active available)
 
 ---
 
@@ -90,7 +90,7 @@ showing the demo; click **Exit demo** first, or expect the simulated home's valu
 **Check the log** (*Settings → System → Logs*, search for `powerengine`). Before any configuration it says:
 
 ```
-PowerEngine 0.9.279 starting
+PowerEngine 0.9.280 starting
 No config.yaml found (...); running unconfigured.
 Inputs: unconfigured; mode unconfigured (...)
 ```
@@ -204,6 +204,7 @@ lists the inputs still needing attention.
 | **Plan** | A headline, a 36-hour chart (planned battery %, prices, solar and house-load forecasts, grid charging) and the actions table. The house-load forecast is learned from the last 14 days of history within a few minutes. |
 | **Plan history** | Pick a day and a plan to compare with what happened. Fills in from the first day: each hour's first plan is kept for 60 days. |
 | **Simulator** | Empty until the first overnight run (01:30). Then a ranking of current Octopus and EDF tariffs on your recorded days. Needs internet access from Home Assistant to api.octopus.energy, api.edfgb-kraken.energy and (for the heat pump) open-meteo.com. Open the tab as an admin once to import a year of history from HA's statistics; heat-pump and equipment settings are on the same tab. |
+| **Heat pump** | What a heat pump might cost or save against gas, and whether a bigger battery would pay. Reads your daily gas use and gas price from Home Assistant if you have them; every assumption is a slider. Needs the Tariff simulator feature, and internet access to open-meteo.com for a year of outside temperatures. A simplified estimate, not a quote. |
 | **Costs** | About 14 days filled from HA history within a few minutes of starting (the log shows `Cost backfill: …` lines), then counted live every half-hour. The *Unexplained* column should be small (tens of pence a day); if it's pounds, check the sensors (see Troubleshooting). |
 | **Health** | Findings (if any), battery efficiency and losses, plan vs what happened (from the second day), smart-charge slots, requests to EDF, inverter writes. |
 
