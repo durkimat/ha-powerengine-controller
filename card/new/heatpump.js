@@ -191,13 +191,17 @@ function peHeatTariffYear(v, cfg, model, tariff, B, cop) {
   return cost;
 }
 
+/** Your tariff's half-hour prices with the smart slots the slider says you keep. */
+function peHeatOwnTariff(v, data) {
+  const own = data.own, k = (v.smart || 0) / 100;
+  return { ...own, mine: true, name: `Your tariff, ${v.smart ? `keeping ${v.smart}% of recent smart slots` : "without smart slots"}`,
+    prices: (own.without_slots || own.prices).map((p, i) => p - k * (p - own.prices[i])) };
+}
+
 /** Every tariff with the heat pump, on today's battery and on `other` kWh, cheapest first. */
 function peHeatTariffs(v, cfg, data, other) {
   const model = peHeatModel(v, cfg), list = [];
-  if (data.own) {
-    list.push({ name: "Your tariff, with smart slots as lately", ...data.own, mine: true });
-    list.push({ name: "Your tariff, without smart slots", ...data.own, prices: data.own.without_slots });
-  }
+  if (data.own) list.push(peHeatOwnTariff(v, data));
   list.push(...(data.tariffs || []));
   const c = { ...cfg, shape: data.house_shape, standing: data.own ? data.own.standing_p : 0 };
   return list.map((t) => ({ name: t.name, mine: !!t.mine,
@@ -209,10 +213,54 @@ function peHeatTariffs(v, cfg, data, other) {
 
 /** Keeping gas, priced the same way as the tariffs: the house's electricity on your tariff, plus the gas. */
 function peHeatKeepingGas(v, cfg, data, gas) {
-  const own = data.own || (data.tariffs || [])[0];
+  const own = data.own ? peHeatOwnTariff(v, data) : (data.tariffs || [])[0];
   if (!own) return null;
   const c = { ...cfg, shape: data.house_shape, standing: data.own ? data.own.standing_p : 0 };
   return peHeatTariffYear(v, c, peHeatModel(v, cfg), own, cfg.battery, null) + gas.months.reduce((a, b) => a + b, 0);
+}
+
+// --- smart slots, and where the electricity comes from ------------------------------------------
+
+/** p/kWh that your recent smart slots took off the day rate, averaged over when the house uses power. */
+function peHeatSlotDiscount(data) {
+  const own = data && data.own;
+  if (!own) return 0;
+  const lowest = Math.min(...own.without_slots);
+  const shape = data.house_shape || new Array(48).fill(1 / 48);
+  let weight = 0, sum = 0;
+  own.without_slots.forEach((p, i) => {
+    if (p <= lowest + 0.5) return;                                   // the cheap hours themselves
+    weight += shape[i];
+    sum += shape[i] * Math.max(0, p - own.prices[i]);
+  });
+  return weight ? sum / weight : 0;
+}
+
+/** The sliders with the day rate brought down by the smart slots you expect to keep, and the share of day-time buying
+ *  that then happens at the cheap rate. */
+function peHeatWithSlots(v, data, percent = v.smart) {
+  const saved = (peHeatSlotDiscount(data) * percent) / 100;
+  const share = v.peak > v.cheap ? Math.min(1, saved / (v.peak - v.cheap)) : 0;
+  return { ...v, peak: v.peak - saved, share };
+}
+
+/** kWh a month by where it came from, with a heat pump (`cop`) or without (null) and a battery of `B` kWh. */
+function peHeatSupply(v, cfg, model, B, cop) {
+  return cfg.months.map((q, m) => {
+    const out = { cheap: 0, battery: 0, solar: 0, slot: 0, day: 0 };
+    q.forEach((t) => {
+      const n = PE_HEAT_LEN[m] / 5, sun = v.solar * cfg.sun[m];
+      const e = cop === null ? { s: 0, w: 0 } : model.elec(t, cop);
+      const need = v.house + e.s * (1 - v.shift / 100), net = Math.max(0, need - sun);
+      const from = Math.min(net, B * cfg.usable, v.hours * v.kw * cfg.efficiency);
+      out.cheap += (cfg.night + e.w + (e.s * v.shift) / 100) * n;
+      out.battery += from * n;
+      out.solar += Math.min(need, sun) * n;
+      out.slot += (net - from) * (v.share || 0) * n;
+      out.day += (net - from) * (1 - (v.share || 0)) * n;
+    });
+    return out;
+  });
 }
 
 function peHeatUpfront(v, cfg, B) {
@@ -243,9 +291,11 @@ const PE_HEAT_SLIDERS = [["Heat pump"],
   ["Electricity"],
   ["cheap", "Cheap rate", 0, 20, 0.01, "", "p"], ["peak", "Day rate", 10, 50, 0.01, "", "p"],
   ["exp", "Export rate", 0, 30, 0.5, "", "p"], ["hours", "Cheap hours a night", 3, 10, 0.5, "", " h"],
+  ["smart", "Smart slots you keep getting", 0, 100, 10, "", "%"],
   ["house", "House use outside cheap hours", 2, 40, 0.5, "", " kWh/day"],
   ["solar", "Solar, average over a year", 0, 40, 0.5, "", " kWh/day"],
   ["Battery"],
+  ["view", "Battery shown in the supply graph", null, 60, 0.1, "", " kWh"],
   ["kw", "Charging power", 2, 12, 0.1, "", " kW"], ["price", "New battery, installed", 100, 700, 10, "£", "/kWh"],
   ["fit", "Fixed fitting cost", 0, 3000, 100, "£"], ["old", "Resale of your old battery", 0, 3000, 100, "£"],
   ["years", "Judge over", 5, 20, 1, "", " years"]];
@@ -260,7 +310,7 @@ function peHeatDefaults(data, gas, year) {
     gas: year ? round(year.gas, 250) : 12000, eff: 85, gasP: g.price ?? 6.5, gasS: g.standing ?? 32,
     cheap: d.cheap_p ?? 7, peak: d.peak_p ?? 28, exp: d.export_p ?? 15, hours: d.cheap_hours ?? 6,
     house: round(d.house_day_kwh ?? 10, 0.5), solar: round(d.solar_year_kwh_day ?? 0, 0.5),
-    kw: d.charge_kw ?? 3.6, price: 400, fit: 1000, old: 0, years: 10 };
+    kw: d.charge_kw ?? 3.6, smart: 0, view: d.battery_kwh ?? 10, price: 400, fit: 1000, old: 0, years: 10 };
 }
 
 class PowerEngineHeatpumpCard extends (typeof HTMLElement !== "undefined" ? HTMLElement : class {}) {
@@ -363,10 +413,12 @@ class PowerEngineHeatpumpCard extends (typeof HTMLElement !== "undefined" ? HTML
       @container (max-width:560px){.row{grid-template-columns:minmax(0,1fr);gap:2px}}
       </style><div style="position:relative"><div class="wrap">
       <ha-card class="controls">${PE_HEAT_SLIDERS.map((s) => (s.length === 1 ? `<h4>${s[0]}</h4>`
-        : `<label>${s[1]}<b data-o="${s[0]}"></b><input type="range" data-k="${s[0]}" min="${Math.min(s[2], this._defaults[s[0]])}" max="${Math.max(s[3], this._defaults[s[0]])}" step="${s[4]}" value="${start(s[0])}"></label>`)).join("")}
+        : `<label>${s[1]}<b data-o="${s[0]}"></b><input type="range" data-k="${s[0]}" min="${s[2] === null ? this._defaults[s[0]] : Math.min(s[2], this._defaults[s[0]])}" max="${Math.max(s[3], this._defaults[s[0]])}" step="${s[4]}" value="${start(s[0])}"></label>`)).join("")}
         <label><input type="checkbox" class="sell"${saved.sell ? " checked" : ""}> Count selling spare battery energy</label>
         <button class="reset">Reset to your figures</button></ha-card>
       <section><div class="tiles"></div><p class="extra"></p><div class="two">
+        <ha-card><h3>Bought at the day rate, by battery size</h3><p class="p7"></p><p>Up the side: kWh a year. Along the bottom: battery size.</p><div class="key k7"></div><div class="c7"></div></ha-card>
+        <ha-card><h3 class="t8"></h3><p>Every kWh the house uses each month, by where it came from. Try other sizes with the battery slider.</p><div class="key k8"></div><div class="c8"></div></ha-card>
         <ha-card><h3>Yearly running cost by battery size</h3><p>Heat and house electricity, or gas and house electricity</p><div class="key k1"></div><div class="c1"></div></ha-card>
         <ha-card><h3 class="t2"></h3><p>Savings less what you'd pay up front. The dot is each line's best size.</p><div class="key k2"></div><div class="c2"></div></ha-card>
         <ha-card><h3>Heating cost month by month</h3><p>Gas against heat pump at the best battery size</p><div class="key k3"></div><div class="c3"></div></ha-card>
@@ -398,7 +450,8 @@ class PowerEngineHeatpumpCard extends (typeof HTMLElement !== "undefined" ? HTML
     const cfg = { months: this._months, sun: data.solar_shape.map((x) => x / (data.solar_shape.reduce((a, b) => a + b, 0) / 12)),
       hotWater: this._year ? this._year.hotWater : 5, battery: data.battery_kwh, usable: data.usable,
       efficiency: data.efficiency, night: data.house_night_kwh || 0, sell: q(".sell").checked };
-    const run = peHeatRun(v, cfg), { model, gas, sizes, cops, runs, bests } = run, NOW = cfg.battery;
+    const priced = peHeatWithSlots(v, data);                          // the day rate the slots leave you paying
+    const run = peHeatRun(priced, cfg), { model, gas, sizes, cops, runs, bests } = run, NOW = cfg.battery;
     const best = bests[1];
     const now = runs[1][0], big = runs[1].slice(1).reduce((a, b) => (b.gain > a.gain ? b : a));
     const other = big.B;
@@ -420,12 +473,89 @@ class PowerEngineHeatpumpCard extends (typeof HTMLElement !== "undefined" ? HTML
       + `Heat pump: about ${Math.ceil(((model.space(PE_HEAT_COLD) + model.hw) / 24) * 1.25)} kW, using ${Math.round(best.hp).toLocaleString("en-GB")} kWh of electricity a year.`;
     clearTimeout(this._later);                                       // the tariffs take a moment: after the sliders rest
     this._later = setTimeout(() => this._tariffs(v, cfg, gas, other), 250);
-    this._charts(v, cfg, run, best, other);
+    this._supply(v, cfg, run);
+    this._charts(priced, cfg, run, best, other);
     const from = this._year ? `from ${this._days.length} days of your gas use` : "an assumed figure: set it from a bill";
     q(".notes").textContent = `Gas a year starts ${from}. Hot water ${cfg.hotWater.toFixed(1)} kWh of gas a day, kept in a cylinder. `
       + `Heat loss about ${((model.perDegree * v.eff) / 2400).toFixed(2)} kW per degree. Outside temperatures: the last year where you live. `
       + `House use, solar and prices from PowerEngine's records. Battery as configured, no ageing. Installed price, grant and battery price are `
-      + `UK guide figures, not quotes. The tiles and graphs price the day at your standard day rate, so they don't count smart slots: the tariff comparison does. This is a simplified sum, not a half-hour replay. ${this._gas.note}`;
+      + `UK guide figures, not quotes. ${v.smart ? `Counting on ${v.smart}% of the smart slots you've had lately.` : "Not counting on any smart slots."} This is a simplified sum, not a half-hour replay. ${this._gas.note}`;
+  }
+
+  _supply(v, cfg, run) {
+    const root = this.shadowRoot, q = (s) => root.querySelector(s), data = this._data;
+    const { model, sizes } = run, NOW = cfg.battery, top = sizes[sizes.length - 1];
+    const W = 440, H = 240, L = 60, R = 12, T = 10, B = 26, tip = q(".tip");
+    const lines = [["No smart slots", "var(--gas)", peHeatWithSlots(v, data, 0), v.cop, ""],
+      ["Smart slots as lately", "var(--b)", peHeatWithSlots(v, data, 100), v.cop, ""],
+      ["No heat pump, no slots", "var(--secondary-text-color)", peHeatWithSlots(v, data, 0), null, 'stroke-dasharray="5 4"']]
+      .filter((l, i) => data.own || i !== 1);
+    const kwh = lines.map(([, , pv, cop]) => sizes.map((size) => peHeatSupply(pv, cfg, model, size, cop).reduce((a, m) => a + m.day, 0)));
+    const nice = (hi) => {
+      const rough = hi / 4 || 1, pow = 10 ** Math.floor(Math.log10(rough));
+      const step = [1, 2, 2.5, 5, 10].find((m) => m * pow >= rough) * pow;
+      const ticks = [0];
+      while (ticks[ticks.length - 1] < hi) ticks.push(ticks[ticks.length - 1] + step);
+      return ticks;
+    };
+    const axes = (ticks) => {
+      const max = ticks[ticks.length - 1] || 1, Y = (y) => T + (H - T - B) * (1 - y / max);
+      return { Y, grid: ticks.map((t) => `<line x1="${L}" x2="${W - R}" y1="${Y(t)}" y2="${Y(t)}" stroke="var(--divider-color)"/><text x="${L - 6}" y="${Y(t) + 4}" text-anchor="end">${t.toLocaleString("en-GB")}</text>`).join("") };
+    };
+    const hover = (el, fn) => {
+      const s = el.querySelector("svg");
+      s.onpointermove = (ev) => {
+        const r = s.getBoundingClientRect(), host = tip.parentElement.getBoundingClientRect();
+        const text = fn(((ev.clientX - r.left) * W) / r.width);
+        if (!text) { tip.style.display = "none"; return; }
+        tip.textContent = text;
+        tip.style.display = "block";
+        tip.style.left = `${Math.min(ev.clientX - host.left + 12, host.width - tip.offsetWidth - 4)}px`;
+        tip.style.top = `${ev.clientY - host.top + 12}px`;
+      };
+      s.onpointerleave = () => { tip.style.display = "none"; };
+    };
+    const key = (sel, list) => { q(sel).innerHTML = list.map(([c, t]) => `<span><i style="background:${c}"></i>${t}</span>`).join(""); };
+    const X = (b) => L + ((W - L - R) * (b - NOW)) / (top - NOW);
+
+    const f = axes(nice(Math.max(1, ...kwh.flat())));
+    const axis = [0, 1, 2, 3, 4].map((i) => Math.round((NOW + ((top - NOW) * i) / 4) * 10) / 10)
+      .map((b, i) => `<text x="${X(b)}" y="${H - 8}" text-anchor="${i === 4 ? "end" : "middle"}">${Math.round(b)}${i === 4 ? " kWh" : ""}</text>`).join("");
+    q(".c7").innerHTML = `<svg viewBox="0 0 ${W} ${H}">${f.grid}${axis}${lines.map(([, col, , , dash], n) =>
+      `<path d="M${sizes.map((b, i) => `${X(b)},${f.Y(kwh[n][i])}`).join("L")}" fill="none" stroke="${col}" stroke-width="2" ${dash}/>`).join("")}
+      <line x1="${X(Math.min(top, v.view))}" x2="${X(Math.min(top, v.view))}" y1="${T}" y2="${H - B}" stroke="var(--secondary-text-color)" stroke-dasharray="2 3"/></svg>`;
+    key(".k7", lines.map(([name, col]) => [col, name]));
+    const enough = sizes.find((b, i) => kwh[0][i] <= kwh[0][0] * 0.15);
+    q(".p7").textContent = `A year, with a heat pump. Where a line flattens, a bigger battery stops helping.`
+      + (kwh[0][0] > 50 && enough ? ` Without smart slots, about ${Math.round(enough)} kWh avoids most of it.` : "");
+    hover(q(".c7"), (x) => {
+      if (x < L - 8 || x > W) return null;
+      const i = sizes.reduce((a, s, j) => (Math.abs(X(s) - x) < Math.abs(X(sizes[a]) - x) ? j : a), 0);
+      return `${sizes[i]} kWh battery\n${lines.map((l, n) => `${l[0]}: ${Math.round(kwh[n][i]).toLocaleString("en-GB")} kWh`).join("\n")}`;
+    });
+
+    const months = peHeatSupply(peHeatWithSlots(v, data), cfg, model, v.view, v.cop);
+    const kinds = [["cheap", "Used in cheap hours", "var(--a)"], ["battery", "From the battery", "var(--b)"], ["solar", "Solar", "#eda100"],
+      ["slot", "In smart slots", "#1baf7a"], ["day", "Bought at day rate", "var(--gas)"]].filter(([k]) => k !== "slot" || v.smart);
+    const g = axes(nice(Math.max(1, ...months.map((m) => kinds.reduce((a, [k]) => a + m[k], 0))))), w = (W - L - R) / 12;
+    let bars = g.grid;
+    months.forEach((m, i) => {
+      let base = 0;
+      kinds.forEach(([k, , col]) => {
+        const h = g.Y(base) - g.Y(base + m[k]);
+        if (h > 0.5) bars += `<rect x="${L + i * w + 3}" y="${g.Y(base + m[k])}" width="${w - 6}" height="${Math.max(0.5, h - 1)}" fill="${col}"/>`;
+        base += m[k];
+      });
+      bars += `<text x="${L + i * w + w / 2}" y="${H - 8}" text-anchor="middle">${PE_HEAT_MONTHS[i][0]}</text>`;
+    });
+    q(".c8").innerHTML = `<svg viewBox="0 0 ${W} ${H}">${bars}</svg>`;
+    const sum = (k) => months.reduce((a, m) => a + m[k], 0), all = kinds.reduce((a, [k]) => a + sum(k), 0);
+    q(".t8").textContent = `Where your electricity comes from: ${v.view} kWh battery`;
+    key(".k8", kinds.map(([k, name, col]) => [col, `${name} ${all ? Math.round((100 * sum(k)) / all) : 0}%`]));
+    hover(q(".c8"), (x) => {
+      const i = Math.floor((x - L) / w);
+      return i >= 0 && i < 12 ? `${PE_HEAT_MONTHS[i]}\n${kinds.map(([k, name]) => `${name}: ${Math.round(months[i][k])} kWh`).join("\n")}` : null;
+    });
   }
 
   _tariffs(v, cfg, gas, other) {
@@ -577,5 +707,5 @@ if (typeof customElements !== "undefined" && !customElements.get("powerengine-he
   customElements.define("powerengine-heatpump-card", PowerEngineHeatpumpCard);
 }
 if (typeof module !== "undefined") {
-  module.exports = { ...module.exports, peHeatKeepingGas, peHeatCheapestDay, peHeatTariffs, peHeatMonths, peHeatDays, peHeatGasYear, peHeatRun, peHeatDefaults, peHeatUpfront };
+  module.exports = { ...module.exports, peHeatSlotDiscount, peHeatWithSlots, peHeatSupply, peHeatModel, peHeatKeepingGas, peHeatCheapestDay, peHeatTariffs, peHeatMonths, peHeatDays, peHeatGasYear, peHeatRun, peHeatDefaults, peHeatUpfront };
 }
