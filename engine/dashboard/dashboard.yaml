@@ -1126,6 +1126,32 @@ views:
               {%- endif %}
           - type: custom:powerengine-sim-card
             grid_options: {columns: full}
+  - title: Heat pump
+    path: heatpump
+    icon: mdi:heat-pump-outline
+    type: sections
+    # page title: on a phone only the tab icons show, so say which page this is
+    header:
+      layout: start
+      card:
+        type: markdown
+        text_only: true
+        content: "## Heat pump"
+    max_columns: 3
+    sections:
+      - type: grid
+        column_span: 3
+        cards:
+          # demo banner and start button: hides itself unless PowerEngine is not set up yet or a demo is running
+          - type: custom:powerengine-demo-card
+            grid_options: {columns: full}
+          - type: markdown
+            grid_options: {columns: full}
+            content: >-
+              What replacing gas heating with a heat pump might cost or save, worked out from your own figures.
+              Move the sliders to try your own assumptions: an estimate, not a quote.
+          - type: custom:powerengine-heatpump-card
+            grid_options: {columns: full}
   - title: Config
     path: config
     icon: mdi:cog

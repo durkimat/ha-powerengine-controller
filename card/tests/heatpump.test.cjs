@@ -1,0 +1,47 @@
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const h = require("../new/heatpump.js");
+
+const data = { battery_kwh: 18, cheap_p: 7, peak_p: 28, export_p: 15, cheap_hours: 6, house_day_kwh: 15.2,
+  solar_year_kwh_day: 8, charge_kw: 5 };
+const months = h.peHeatMonths(null);
+const cfg = { months, sun: Array(12).fill(1), hotWater: 5, battery: 18, usable: 0.9, efficiency: 0.95, night: 4, sell: false };
+
+test("months fall back to typical temperatures and use your own when there are enough", () => {
+  assert.equal(months.length, 12);
+  assert.equal(months[0].length, 5);
+  const own = h.peHeatMonths({ start: "2026-01-01", values: Array(31).fill(1.5) });
+  assert.deepEqual(own[0], [1.5, 1.5, 1.5, 1.5, 1.5]);
+  assert.deepEqual(own[1], months[1]);
+});
+
+test("a year of gas is worked out from the days there are, or not at all", () => {
+  const temps = { start: "2026-10-01", values: Array(60).fill(5.5) };
+  const gas = {};
+  for (let i = 0; i < 60; i++) gas[new Date(Date.parse("2026-10-01T12:00:00Z") + i * 864e5).toISOString().slice(0, 10)] = 65;
+  const days = h.peHeatDays(gas, temps);
+  assert.equal(days.length, 60);
+  const year = h.peHeatGasYear(days, months);
+  assert.equal(year.hotWater, 5);                     // no warm days: assumed
+  assert.ok(year.gas > 10000 && year.gas < 18000, String(year.gas));
+  assert.equal(h.peHeatGasYear(days.slice(0, 10), months), null);
+});
+
+test("defaults are your figures, and labelled guesses where there are none", () => {
+  const d = h.peHeatDefaults(data, { price: 6.59 }, { gas: 14980 });
+  assert.deepEqual([d.gas, d.gasP, d.gasS, d.cheap, d.house], [15000, 6.59, 32, 7, 15]);
+  assert.equal(h.peHeatDefaults(data, {}, null).gas, 12000);
+});
+
+test("a better COP costs less, and a battery too dear to repay is not the best", () => {
+  const v = h.peHeatDefaults(data, { price: 6.59, standing: 34 }, { gas: 15000 });
+  const run = h.peHeatRun(v, cfg);
+  const at = (i) => run.runs[i][0].cost;
+  assert.ok(at(0) > at(1) && at(1) > at(2));
+  assert.ok(run.runs[1][0].hp > 3000 && run.runs[1][0].hp < 4500);
+  assert.equal(run.bests[1].B, 18);
+  assert.equal(h.peHeatUpfront(v, cfg, 18), 4500);
+  assert.equal(h.peHeatUpfront(v, cfg, 30), 4500 + 30 * 400 + 1000);
+  const cheap = h.peHeatRun({ ...v, price: 0, fit: 0 }, cfg);
+  assert.ok(cheap.bests[1].B > 18);
+});

@@ -24,6 +24,11 @@ def _get(url: str, timeout: float = TIMEOUT_S) -> dict:
         return json.loads(resp.read().decode("utf-8"))
 
 
+def quick_get(url: str) -> dict:
+    """A short time limit, for a fetch made while control is running."""
+    return _get(url, timeout=8)
+
+
 def _merge(cache: dict, data: dict) -> int:
     h = data.get("hourly") or {}
     n = 0
