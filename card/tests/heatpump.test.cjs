@@ -96,3 +96,18 @@ test("the supply adds up, and a bigger battery buys less at the day rate", () =>
   const jan = h.peHeatSupply(v, cfg, model, 18, null)[0];
   assert.ok(Math.abs(jan.cheap + jan.battery + jan.solar + jan.slot + jan.day - 31 * (cfg.night + v.house)) < 1);
 });
+
+test("the pump takes from what you sell now, as far as the smart slots last", () => {
+  const c = { ...cfg, sell: true, sold: 20 };
+  const v = h.peHeatDefaults(data, {}, { gas: 15000 });
+  const full = { ...v, smart: 100 };
+  assert.equal(h.peHeatSold(full, c, 18, 0, 12), 20);
+  assert.equal(h.peHeatSold(full, c, 18, 15, 16.2), 5);
+  assert.ok(h.peHeatSold(full, c, 30, 15, 20) > 5);                       // added capacity sells too
+  assert.ok(Math.abs(h.peHeatSold(v, c, 18, 0, 12) - (18 * 0.9 - 12)) < 1e-9);   // no slots: the leftover only
+  assert.equal(h.peHeatSold(full, { ...c, sell: false }, 18, 0, 12), 0);
+  const model = h.peHeatModel(full, c);
+  const lost = h.peHeatSellingLost(full, c, model, 3.5);
+  assert.ok(lost > 60 && lost < 200, String(lost));
+  assert.ok(h.peHeatSellingLost(v, c, model, 3.5) < lost);
+});

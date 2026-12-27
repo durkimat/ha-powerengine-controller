@@ -8,10 +8,10 @@ from pe_core.planner import Params
 TZ = timezone.utc
 
 
-def _day(d: date, house=0.5, solar=0.1, seconds=1800.0):
+def _day(d: date, house=0.5, solar=0.1, seconds=1800.0, sold=0.25):
     start = datetime(d.year, d.month, d.day, tzinfo=TZ)
     return [{"start": (start + timedelta(minutes=30 * i)).isoformat(), "seconds": seconds, "house": house,
-             "solar": solar, "export_rate": 0.15, "v": {"ovn": 0.07, "peak": 0.28}} for i in range(48)]
+             "solar": solar, "b_e": sold, "export_rate": 0.15, "v": {"ovn": 0.07, "peak": 0.28}} for i in range(48)]
 
 
 def test_daily_temps_keeps_gaps():
@@ -25,6 +25,7 @@ def test_house_use_splits_at_the_cheap_window_and_skips_half_days():
     out = heatmodel.house_use(days, set(range(12)), TZ)
     assert out["days"] == 1
     assert (out["house_night_kwh"], out["house_day_kwh"]) == (6.0, 18.0)
+    assert out["sold_kwh_day"] == 12.0
     assert (out["cheap_p"], out["peak_p"], out["export_p"]) == (7.0, 28.0, 15.0)
     average = sum(heatmodel.SOLAR_SHAPE) / 12
     assert out["solar_year_kwh_day"] == round(4.8 / 11 * average, 1)      # September is a better month than average

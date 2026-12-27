@@ -70,6 +70,17 @@ function peHeatModel(v, cfg) {
   return { perDegree, space, hw, elec: (t, cop) => ({ s: space(t) / (shape(t) * cop * k), w: hw / (0.8 * shape(t) * cop * k) }) };
 }
 
+/** kWh sold from the battery in a day. With the smart slots you keep, what you sell now (they refill it in the day),
+ *  less what the pump takes from it, plus one extra fill of any capacity added; without them, only what one overnight
+ *  charge has left over. */
+function peHeatSold(v, cfg, B, pump, from) {
+  if (!cfg.sell) return 0;
+  const night = v.hours * v.kw * cfg.efficiency, usable = Math.min(B * cfg.usable, night);
+  const spare = Math.max(0, usable - from), slots = cfg.sold ? (v.smart || 0) / 100 : 0;
+  const extra = Math.max(0, usable - Math.max(from, Math.min(cfg.battery * cfg.usable, night)));
+  return slots * (Math.max(0, (cfg.sold || 0) - pump) + extra) + (1 - slots) * spare;
+}
+
 /** One day's electricity in pounds: `sp`/`wa` heat pump kWh, `sun` solar kWh, `B` battery kWh. */
 function peHeatDay(v, cfg, B, sp, wa, sun) {
   const inCheap = wa + (sp * v.shift) / 100, out = sp * (1 - v.shift / 100);
@@ -77,7 +88,7 @@ function peHeatDay(v, cfg, B, sp, wa, sun) {
   const usable = Math.min(B * cfg.usable, v.hours * v.kw * cfg.efficiency), from = Math.min(net, usable), peak = net - from;
   const round = cfg.efficiency * cfg.efficiency;
   let p = (cfg.night + inCheap) * v.cheap + (from / round) * v.cheap + peak * v.peak - spare * v.exp;
-  if (cfg.sell) p -= Math.max(0, usable - from) * Math.max(0, v.exp - v.cheap / round);
+  p -= peHeatSold(v, cfg, B, out, from) * Math.max(0, v.exp - v.cheap / round);
   return p / 100;
 }
 
@@ -267,6 +278,18 @@ function peHeatUpfront(v, cfg, B) {
   return Math.max(0, v.hpCost - v.grant) - v.boiler + (B > cfg.battery ? B * v.price + v.fit - v.old : 0);
 }
 
+/** Pounds a year of selling profit the heat pump takes, on today's battery. */
+function peHeatSellingLost(v, cfg, model, cop) {
+  const margin = Math.max(0, v.exp - v.cheap / (cfg.efficiency * cfg.efficiency)) / 100;
+  let lost = 0;
+  cfg.months.forEach((q, m) => q.forEach((t) => {
+    const sun = v.solar * cfg.sun[m], most = Math.min(cfg.battery * cfg.usable, v.hours * v.kw * cfg.efficiency);
+    const sold = (pump) => peHeatSold(v, cfg, cfg.battery, pump, Math.min(Math.max(0, v.house + pump - sun), most));
+    lost += (sold(0) - sold(model.elec(t, cop).s * (1 - v.shift / 100))) * margin * (PE_HEAT_LEN[m] / 5);
+  }));
+  return lost;
+}
+
 /** Every battery size at three COPs: the chosen one and 0.7 either side. */
 function peHeatRun(v, cfg) {
   const model = peHeatModel(v, cfg), gas = peHeatYear(v, cfg, model, cfg.battery, null), sizes = peHeatSizes(cfg.battery);
@@ -414,7 +437,7 @@ class PowerEngineHeatpumpCard extends (typeof HTMLElement !== "undefined" ? HTML
       </style><div style="position:relative"><div class="wrap">
       <ha-card class="controls">${PE_HEAT_SLIDERS.map((s) => (s.length === 1 ? `<h4>${s[0]}</h4>`
         : `<label>${s[1]}<b data-o="${s[0]}"></b><input type="range" data-k="${s[0]}" min="${s[2] === null ? this._defaults[s[0]] : Math.min(s[2], this._defaults[s[0]])}" max="${Math.max(s[3], this._defaults[s[0]])}" step="${s[4]}" value="${start(s[0])}"></label>`)).join("")}
-        <label><input type="checkbox" class="sell"${saved.sell ? " checked" : ""}> Count selling spare battery energy</label>
+        <label><input type="checkbox" class="sell"${saved.sell ?? true ? " checked" : ""}> Count selling battery energy</label>
         <button class="reset">Reset to your figures</button></ha-card>
       <section><div class="tiles"></div><p class="extra"></p><div class="two">
         <ha-card><h3>Bought at the day rate, by battery size</h3><p class="p7"></p><p>Up the side: kWh a year. Along the bottom: battery size.</p><div class="key k7"></div><div class="c7"></div></ha-card>
@@ -449,7 +472,7 @@ class PowerEngineHeatpumpCard extends (typeof HTMLElement !== "undefined" ? HTML
     });
     const cfg = { months: this._months, sun: data.solar_shape.map((x) => x / (data.solar_shape.reduce((a, b) => a + b, 0) / 12)),
       hotWater: this._year ? this._year.hotWater : 5, battery: data.battery_kwh, usable: data.usable,
-      efficiency: data.efficiency, night: data.house_night_kwh || 0, sell: q(".sell").checked };
+      efficiency: data.efficiency, night: data.house_night_kwh || 0, sold: data.sold_kwh_day || 0, sell: q(".sell").checked };
     const priced = peHeatWithSlots(v, data);                          // the day rate the slots leave you paying
     const run = peHeatRun(priced, cfg), { model, gas, sizes, cops, runs, bests } = run, NOW = cfg.battery;
     const best = bests[1];
@@ -470,7 +493,8 @@ class PowerEngineHeatpumpCard extends (typeof HTMLElement !== "undefined" ? HTML
       + column("Best new battery", big, `replacing your ${NOW} kWh set`, best.B !== NOW);
     q(".extra").textContent = `The bigger battery costs ${peHeatGbp(extra)} more and saves ${peHeatGbp(more)} a year more`
       + `${more > 0 && extra > 0 ? `, so on its own it pays back in ${extra / more > 50 ? "more than 50" : (extra / more).toFixed(1)} years` : more > 0 ? "" : ", so it never pays for itself"}. `
-      + `Heat pump: about ${Math.ceil(((model.space(PE_HEAT_COLD) + model.hw) / 24) * 1.25)} kW, using ${Math.round(best.hp).toLocaleString("en-GB")} kWh of electricity a year.`;
+      + `Heat pump: about ${Math.ceil(((model.space(PE_HEAT_COLD) + model.hw) / 24) * 1.25)} kW, using ${Math.round(best.hp).toLocaleString("en-GB")} kWh of electricity a year.`
+      + (v.sell ? ` Selling: you sell about ${cfg.sold} kWh a day from the battery now; on this setting the heat pump costs you about ${peHeatGbp(peHeatSellingLost(priced, cfg, model, v.cop))} a year of that profit, already taken off the savings.` : " Selling from the battery isn't counted.");
     clearTimeout(this._later);                                       // the tariffs take a moment: after the sliders rest
     this._later = setTimeout(() => this._tariffs(v, cfg, gas, other), 250);
     this._supply(v, cfg, run);
@@ -707,5 +731,5 @@ if (typeof customElements !== "undefined" && !customElements.get("powerengine-he
   customElements.define("powerengine-heatpump-card", PowerEngineHeatpumpCard);
 }
 if (typeof module !== "undefined") {
-  module.exports = { ...module.exports, peHeatSlotDiscount, peHeatWithSlots, peHeatSupply, peHeatModel, peHeatKeepingGas, peHeatCheapestDay, peHeatTariffs, peHeatMonths, peHeatDays, peHeatGasYear, peHeatRun, peHeatDefaults, peHeatUpfront };
+  module.exports = { ...module.exports, peHeatSold, peHeatSellingLost, peHeatSlotDiscount, peHeatWithSlots, peHeatSupply, peHeatModel, peHeatKeepingGas, peHeatCheapestDay, peHeatTariffs, peHeatMonths, peHeatDays, peHeatGasYear, peHeatRun, peHeatDefaults, peHeatUpfront };
 }
