@@ -489,8 +489,9 @@ test("no card text has a placeholder the names map doesn't know, and none is lef
 
 test("any label ending in ' tariff' is the waterfall's Tariff column, and the event step keeps its source's name", () => {
   ["EDF tariff", "Octopus tariff", "tariff", "Agile tariff"].forEach((l) => assert.equal(h.waterfallShortLabel(l), "Tariff"));
-  assert.equal(h.waterfallShortLabel("Axle & free power"), "Axle");
-  assert.equal(h.waterfallShortLabel("Flux & free power"), "Flux");
+  assert.equal(h.waterfallShortLabel("Axle & free power"), "Events");
+  assert.equal(h.waterfallShortLabel("Free power"), "Free power");
+  assert.equal(h.waterfallShortLabel("Flux & free power"), "Events");
   assert.equal(h.waterfallShortLabel("You paid (after Flux payments)"), "You paid");
   assert.equal(h.waterfallShortLabel("Tariffs explained"), "Tariffs explained");
 });
@@ -846,7 +847,7 @@ test("waterfall custom range totals the app's per-day rows into the same steps t
   assert.equal(two.days, 2);
   assert.deepEqual(two.steps.map((s) => [s.label, s.value]), [
     ["No solar or battery", 22.24], ["Solar", -6.91], ["EDF tariff", -2], ["PowerEngine", -5.72],
-    ["Axle & free power", 0.6], ["You paid (after Axle payments)", 8.21]]);
+    ["Axle", 0.6], ["You paid (after Axle payments)", 8.21]]);
   const one = h.waterfallCustom(daily, "2026-09-23", "2026-09-23", names);       // today so far
   assert.deepEqual(one.steps.map((s) => [s.label, s.value]), [
     ["No solar or battery", 2], ["Solar", -1], ["EDF tariff", -0.5], ["PowerEngine", -0.2], ["You paid", 0.3]]);

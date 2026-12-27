@@ -201,7 +201,7 @@ def day_scenarios(records: list[dict], *, capacity: float, eff: float, floor_soc
     'paid' adds events_metered back to actual and takes off axle_income. Every field is rounded to 2dp.
     """
     floor_kwh = floor_soc / 100 * capacity
-    none = solar_s = tariff_s = actual_raw = events_metered = self_use = axle_income = 0.0
+    none = solar_s = tariff_s = actual_raw = events_metered = self_use = axle_income = free_metered = 0.0
     real_delta = 0.0
     ovn_rates: list[float] = []
     sim_kwh = None
@@ -215,6 +215,7 @@ def day_scenarios(records: list[dict], *, capacity: float, eff: float, floor_soc
         k = {f: r.get(f, 0.0) or 0.0 for f in ("s_h", "s_c", "s_b", "s_e", "b_h", "b_c", "b_e", "g_h", "g_c", "g_b")}
         grid_export = r.get("grid_export") or 0.0
         if v.get("event") == "free_power":
+            free_metered += (r.get("grid_import") or 0.0) * act - grid_export * exp
             events_metered += (r.get("grid_import") or 0.0) * act - grid_export * exp
             continue
         battery_event_kwh = 0.0
@@ -272,6 +273,7 @@ def day_scenarios(records: list[dict], *, capacity: float, eff: float, floor_soc
         "self_use": r2(self_use + standing), "self_use_adj": r2(self_use_adj + standing),
         "actual": r2(actual_raw + standing), "actual_adj": r2(actual_adj + standing),
         "carry": r2(carry), "events_metered": r2(events_metered), "axle_income": r2(axle_income),
+        "free_metered": r2(free_metered),
         "paid": r2(actual_raw + standing + events_metered - axle_income),
         "ref_rate": r2(ref_rate),
     }
@@ -355,7 +357,7 @@ def _select_days(days_summaries: list[dict], period: str) -> list[dict]:
     raise ValueError(f"unknown period {period!r}")
 
 
-DAILY_FIELDS = ("none", "solar", "tariff", "actual_adj", "carry", "events_metered", "axle_income")
+DAILY_FIELDS = ("none", "solar", "tariff", "actual_adj", "carry", "events_metered", "axle_income", "free_metered")
 
 
 def daily_rows(days_summaries: list[dict]) -> list[dict]:
@@ -405,6 +407,13 @@ def flow_pack(rows: list[dict]) -> dict:
     return history_pack(have, (*FLOWS, "fn") if weekly else FLOWS)
 
 
+def _event_step_label(axle_income: float, free_metered: float) -> str:
+    """Names the event step after what happened: a grid event (it pays), free power, or both."""
+    if not round(axle_income, 2):
+        return "Free power"
+    return f"{N('event')} & free power" if round(free_metered, 2) else N("event")
+
+
 def _steps_for(chosen: list[dict]) -> list[dict]:
     """The waterfall's steps for some complete days (see waterfall)."""
     sums = dict.fromkeys(DAILY_FIELDS, 0.0)
@@ -431,7 +440,8 @@ def _steps_for(chosen: list[dict]) -> list[dict]:
         {"label": "PowerEngine", "kind": "step", "value": r2(r5 - r2v)},
     ]
     if round(sums["events_metered"] - sums["axle_income"], 2) != 0:
-        steps_list.append({"label": f"{N('event')} & free power", "kind": "step", "value": r2(r6 - r5)})
+        label = _event_step_label(sums["axle_income"], sums["free_metered"])
+        steps_list.append({"label": label, "kind": "step", "value": r2(r6 - r5)})
     verb = "You were paid" if r6 < -0.005 else "You paid"
     paid_label = f"{verb} (after {N('event')} payments)" if round(sums["axle_income"], 2) > 0 else verb
     steps_list.append({"label": paid_label, "kind": "total", "value": r6})
@@ -447,7 +457,8 @@ def waterfall(days_summaries: list[dict], period: str) -> dict:
     month's complete days so far, the month of the last day in days_summaries) or 'days30' (last 30 complete
     days). Steps: total 'No solar or battery', then 'Solar', 'EDF tariff' and 'PowerEngine' (the battery and
     PowerEngine together: the real cost of the normal half-hours, carry-over included, against solar and the tariff
-    alone), then (only if it moved money) 'Axle & free power', to the total 'You paid'. Negative steps are savings.
+    alone), then (if it moved money) 'Axle', 'Free power' or both,
+    to the total 'You paid'. Negative steps are savings.
     """
     chosen = _select_days(days_summaries, period)
     return {"period": period, "days": len(chosen), "from": chosen[0]["date"] if chosen else None,

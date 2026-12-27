@@ -273,7 +273,8 @@ def test_cost_waterfall_entity_only_with_scenario_params(tmp_path):
     assert attrs["names"] == {"tariff": "EDF tariff", "event": "Axle"}
     assert attrs["daily"][-1]["done"] is True
     assert set(attrs["daily"][-1]) == {"date", "done", "fl", "none", "solar", "tariff", "actual_adj", "carry",
-                                       "events_metered", "axle_income", "self_use_adj", "bin", "bout"}
+                                       "events_metered", "axle_income", "free_metered",
+                                       "self_use_adj", "bin", "bout"}
     for p in periods.values():
         assert p["steps"][0]["label"] == "No solar or battery"
         assert p["steps"][-1]["label"] == "You paid"
@@ -633,7 +634,7 @@ def test_waterfall_steps_chain_exactly():
     assert w["steps"][-1]["value"] == pytest.approx(total_paid, abs=0.01)
     labels = [s["label"] for s in w["steps"]]
     assert labels[0] == "No solar or battery" and labels[-1] == "You paid (after Axle payments)"
-    assert labels == ["No solar or battery", "Solar", "EDF tariff", "PowerEngine", "Axle & free power",
+    assert labels == ["No solar or battery", "Solar", "EDF tariff", "PowerEngine", "Axle",
                       "You paid (after Axle payments)"]
     for gone in ("Battery on self-use", "Battery carry-over", "Day-to-day cost"):
         assert gone not in labels
@@ -641,7 +642,7 @@ def test_waterfall_steps_chain_exactly():
     # PowerEngine = the real cost of the normal half-hours (actual_adj + carry) against solar and the tariff alone
     by = {s["label"]: s["value"] for s in w["steps"]}
     assert by["PowerEngine"] == round(round(3.111 + 4.201 + 0.501 - 0.201, 2) - round(6.333 + 7.001, 2), 2)
-    assert by["Axle & free power"] == round(0.6, 2)
+    assert by["Axle"] == round(0.6, 2)
 
 
 def test_waterfall_today_is_the_unfinished_day_only():
@@ -676,6 +677,17 @@ def test_waterfall_omits_axle_step_when_net_zero():
     assert "Axle & free power" not in labels
     # the step is hidden (nets to zero) but axle_income was still nonzero, so the label still says so
     assert labels[-1] == "You paid (after Axle payments)"
+
+
+def test_the_event_step_is_named_after_what_happened():
+    from pe_core.costs import waterfall
+
+    def step(**kw):
+        return waterfall([_day("2026-12-25", **kw)], "yesterday")["steps"][-2]["label"]
+
+    assert step(events_metered=-1.4, free_metered=-1.4) == "Free power"
+    assert step(events_metered=-0.3, axle_income=2.0) == "Axle"
+    assert step(events_metered=-1.7, axle_income=2.0, free_metered=-1.4) == "Axle & free power"
 
 
 def test_waterfall_labels_you_paid_after_axle_when_axle_income_present():
