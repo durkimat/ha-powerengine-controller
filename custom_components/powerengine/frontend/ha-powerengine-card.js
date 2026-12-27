@@ -12418,6 +12418,14 @@ function peHeatTariffs(v, cfg, data, other) {
     .sort((a, b) => a.keep - b.keep);
 }
 
+/** Keeping gas, priced the same way as the tariffs: the house's electricity on your tariff, plus the gas. */
+function peHeatKeepingGas(v, cfg, data, gas) {
+  const own = data.own || (data.tariffs || [])[0];
+  if (!own) return null;
+  const c = { ...cfg, shape: data.house_shape, standing: data.own ? data.own.standing_p : 0 };
+  return peHeatTariffYear(v, c, peHeatModel(v, cfg), own, cfg.battery, null) + gas.months.reduce((a, b) => a + b, 0);
+}
+
 function peHeatUpfront(v, cfg, B) {
   return Math.max(0, v.hpCost - v.grant) - v.boiler + (B > cfg.battery ? B * v.price + v.fit - v.old : 0);
 }
@@ -12639,8 +12647,7 @@ class PowerEngineHeatpumpCard extends (typeof HTMLElement !== "undefined" ? HTML
       box.innerHTML = "<p>No tariff prices yet. They arrive after the Tariff simulator's next overnight run.</p>";
       return;
     }
-    const own = this._data.own ? this._data.own.standing_p * 3.65 : 0;
-    const keeping = gas.cost + own;                                   // the gas case, with the same standing charge
+    const keeping = peHeatKeepingGas(v, cfg, this._data, gas);
     const top = Math.max(keeping, ...rows.map((r) => Math.max(r.keep, r.big)), 1);
     const bar = (x, col, label) => `<div class="bar"><i style="width:${Math.max(0, (100 * x) / top)}%;background:${col}"></i><span>${peHeatGbp(x)}${label}</span></div>`;
     const safe = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;");
@@ -12781,6 +12788,6 @@ if (typeof customElements !== "undefined" && !customElements.get("powerengine-he
   customElements.define("powerengine-heatpump-card", PowerEngineHeatpumpCard);
 }
 if (typeof module !== "undefined") {
-  module.exports = { ...module.exports, peHeatCheapestDay, peHeatTariffs, peHeatMonths, peHeatDays, peHeatGasYear, peHeatRun, peHeatDefaults, peHeatUpfront };
+  module.exports = { ...module.exports, peHeatKeepingGas, peHeatCheapestDay, peHeatTariffs, peHeatMonths, peHeatDays, peHeatGasYear, peHeatRun, peHeatDefaults, peHeatUpfront };
 }
 })();

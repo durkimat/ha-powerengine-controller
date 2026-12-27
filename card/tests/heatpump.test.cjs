@@ -66,3 +66,12 @@ test("other tariffs are compared on the same house, cheapest first", () => {
   assert.equal(rows[rows.length - 1].name, "Flat");
   assert.ok(rows[0].big <= rows[0].keep);
 });
+
+test("keeping gas is priced the same way as the tariffs", () => {
+  const prices = Array(48).fill(20);
+  const v = h.peHeatDefaults(data, {}, { gas: 15000 });
+  const gas = { months: Array(12).fill(80) };
+  const dear = h.peHeatKeepingGas(v, cfg, { own: { prices, standing_p: 50 } }, gas);
+  const cheap = h.peHeatKeepingGas(v, cfg, { own: { prices: Array(48).fill(10), standing_p: 50 } }, gas);
+  assert.ok(dear > cheap && cheap > 960);
+});
