@@ -29,15 +29,15 @@ def daily_temps(hours: dict[str, float], first: date, last: date) -> dict:
 
 
 def house_use(days: dict[str, list[dict]], window: set[int], tz) -> dict:
-    """Typical kWh a day outside and inside the cheap window, solar a day (scaled to a whole-year average), and the
-    latest prices, from recorded half-hours. Half-empty days are left out."""
-    outside, inside, solar, shapes = [], [], [], []
+    """Typical kWh a day outside and inside the cheap window, solar a day (scaled to a whole-year average), what
+    was sold from the battery a day, and the latest prices, from recorded half-hours. Half-empty days are left out."""
+    outside, inside, solar, shapes, sold = [], [], [], [], []
     latest: dict = {}
     for iso in sorted(days):
         records = days[iso]
         if sum(r.get("seconds") or 0 for r in records) < 0.9 * 86400:
             continue
-        out = into = sun = 0.0
+        out = into = sun = gone = 0.0
         for r in records:
             local = datetime.fromisoformat(r["start"]).astimezone(tz)
             kwh = r.get("house") or 0.0
@@ -46,6 +46,7 @@ def house_use(days: dict[str, list[dict]], window: set[int], tz) -> dict:
             else:
                 out += kwh
             sun += r.get("solar") or 0.0
+            gone += r.get("b_e") or 0.0                      # sold out of the battery
             v = r.get("v") or {}
             if v.get("ovn") is not None and v.get("peak") is not None:
                 latest = {"cheap_p": round(v["ovn"] * 100, 2), "peak_p": round(v["peak"] * 100, 2),
@@ -53,12 +54,14 @@ def house_use(days: dict[str, list[dict]], window: set[int], tz) -> dict:
         outside.append(out)
         inside.append(into)
         solar.append(sun)
+        sold.append(gone)
         shapes.append(SOLAR_SHAPE[date.fromisoformat(iso).month - 1])
     if not outside:
         return latest
     year = sum(SOLAR_SHAPE) / 12
     return {"days": len(outside), "house_day_kwh": round(median(outside), 1),
             "house_night_kwh": round(median(inside), 1),
+            "sold_kwh_day": round(sum(sold) / len(sold), 1),
             "solar_year_kwh_day": round(sum(solar) / sum(shapes) * year, 1), **latest}
 
 

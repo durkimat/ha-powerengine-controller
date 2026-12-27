@@ -2,6 +2,20 @@
 
 Every release lists **Behaviour changes** (anything that changes what PowerEngine does to your system) first.
 
+## 0.9.282 (beta)
+
+### Behaviour changes
+
+None to how your battery, inverter or car are controlled.
+
+### Heat pump page: the selling you'd lose
+
+- A heat pump uses battery energy you might otherwise sell. The page now counts this by default, starting from what you have actually sold from the battery recently, and says how much selling profit the heat pump takes a year.
+- It follows the **Smart slots you keep getting** slider: at 100% you sell as you do now, less what the pump takes; at 0% you only sell what one overnight charge has left over.
+- The tick box is now **Count selling battery energy**, ticked to begin with.
+
+It is still a simplified estimate. Because selling is now counted, the savings and running costs shown will differ from before.
+
 ## 0.9.281 (beta)
 
 ### Behaviour changes
