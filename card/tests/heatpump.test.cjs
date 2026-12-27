@@ -45,3 +45,24 @@ test("a better COP costs less, and a battery too dear to repay is not the best",
   const cheap = h.peHeatRun({ ...v, price: 0, fit: 0 }, cfg);
   assert.ok(cheap.bests[1].B > 18);
 });
+
+test("the cheapest day fills at the cheap price and empties at the dear one", () => {
+  const price = Array.from({ length: 48 }, (_, i) => (i < 12 ? 7 : 28)), load = Array(48).fill(0.5);
+  const none = h.peHeatCheapestDay(load, price, 15, 0, 5, 1, false);
+  assert.ok(Math.abs(none - (6 * 7 + 18 * 28) / 100) < 1e-9);
+  const big = h.peHeatCheapestDay(load, price, 15, 30, 5, 1, false);
+  assert.ok(Math.abs(big - (24 * 7) / 100) < 0.2, String(big));
+  assert.ok(h.peHeatCheapestDay(load, price, 15, 30, 5, 1, true) < big);          // selling the spare
+  const flat = h.peHeatCheapestDay(load, Array(48).fill(20), 15, 30, 5, 0.9, false);
+  assert.ok(Math.abs(flat - 4.8) < 1e-9);
+});
+
+test("other tariffs are compared on the same house, cheapest first", () => {
+  const prices = Array.from({ length: 48 }, (_, i) => (i < 12 ? 7 : 28));
+  const v = h.peHeatDefaults(data, {}, { gas: 15000 });
+  const rows = h.peHeatTariffs(v, cfg, { own: { prices, without_slots: prices, standing_p: 50 },
+    tariffs: [{ name: "Flat", prices: Array(48).fill(25), standing_p: 50 }] }, 30);
+  assert.equal(rows.length, 3);
+  assert.equal(rows[rows.length - 1].name, "Flat");
+  assert.ok(rows[0].big <= rows[0].keep);
+});

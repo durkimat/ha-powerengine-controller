@@ -1,6 +1,6 @@
 /* custom:powerengine-heatpump-card: what replacing gas heating with a heat pump might cost or save, and whether a bigger
  * battery would pay for itself. Gas use and gas prices are read from Home Assistant, your prices, house use, battery and
- * outside temperatures from sensor.pe_cost_heat_model. Everything assumed is a slider; the sums run in the browser.
+ * outside temperatures, and other tariffs' prices, from sensor.pe_cost_heat_model. Everything assumed is a slider; the sums run in the browser.
  *
  * card options (all optional): gas_statistic, gas_price_entity, gas_standing_entity */
 
@@ -110,6 +110,101 @@ function peHeatSizes(now) {
   const out = [now], top = Math.max(60, Math.ceil(now * 2.5));
   for (let b = Math.ceil(now / 2) * 2 + 2; b <= top; b += 2) out.push(b);
   return out;
+}
+
+// --- other tariffs: the same house, half-hour by half-hour -------------------------------------
+
+/** The cheapest way through one day: the battery level is chosen for every half-hour (dynamic programming).
+ *  `load` kWh a half-hour (net of solar; negative is spare solar), prices in p, `cap` usable kWh. Returns pounds. */
+function peHeatCheapestDay(load, price, exp, cap, kw, eff, sell) {
+  const n = 48;
+  let lowest = 0;                                   // start where a cheap run begins, with the battery empty
+  for (let i = 1; i < n; i++) if (price[i] < price[lowest]) lowest = i;
+  while (price[(lowest + n - 1) % n] <= price[lowest] + 0.01 && (lowest + n - 1) % n !== lowest) {
+    const back = (lowest + n - 1) % n;
+    if (price.every((p) => p <= price[back] + 0.01)) break;          // one price all day
+    lowest = back;
+  }
+  const levels = cap > 0 ? Math.max(1, Math.min(40, Math.round(cap / 0.6))) : 0;
+  const step = levels ? cap / levels : 0;
+  const up = step ? Math.max(1, Math.floor(((kw / 2) * eff) / step + 1e-9)) : 0;
+  const down = step ? Math.max(1, Math.floor(kw / 2 / eff / step + 1e-9)) : 0;
+  let best = new Float64Array(levels + 1).fill(0);                   // cost from here to the end of the day
+  for (let t = n - 1; t >= 0; t--) {
+    const i = (lowest + t) % n, l = load[i], p = price[i], next = best;
+    const now = new Float64Array(levels + 1);
+    for (let a = 0; a <= levels; a++) {
+      const at = (x) => {                                             // cost from level x, between the steps too
+        if (!levels) return next[0];
+        const j = Math.min(levels - 1, Math.floor(x / step)), f = x / step - j;
+        return next[j] + (next[j + 1] - next[j]) * f;
+      };
+      const from = a * step, spare = Math.max(0, -l);
+      const cost = (to) => {
+        const d = to - from;
+        let net = l + (d > 0 ? d / eff : d * eff);
+        if (net < 0 && !sell) net = Math.max(net, -spare);             // the battery doesn't sell
+        return (net > 0 ? net * p : net * exp) + at(to);
+      };
+      let low = Infinity;
+      for (let b = Math.max(0, a - down); b <= Math.min(levels, a + up); b++) low = Math.min(low, cost(b * step));
+      // exactly the house's use from the battery, or exactly the spare solar into it
+      const exact = l > 0 ? Math.max(0, from - Math.min(l, kw / 2) / eff) : Math.min(cap, from + Math.min(spare, kw / 2) * eff);
+      low = Math.min(low, cost(levels ? exact : 0));
+      now[a] = low;
+    }
+    best = now;
+  }
+  return best[0] / 100;
+}
+
+/** A day's load by half-hour: house (your shape), heat pump (hot water and the shiftable heating in the cheapest
+ *  half-hours, the rest spread evenly) less the solar around the middle of the day. */
+function peHeatLoad(v, cfg, price, sp, wa, sun) {
+  const order = price.map((p, i) => [p, i]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map((x) => x[1]);
+  const cheap = new Set(order.slice(0, Math.max(1, Math.round(v.hours * 2))));
+  const house = v.house + cfg.night;
+  const shape = cfg.shape || new Array(48).fill(1 / 48);
+  const sunny = [];
+  for (let i = 16; i < 36; i++) sunny.push(Math.sin((Math.PI * (i - 15.5)) / 20));
+  const total = sunny.reduce((a, b) => a + b, 0);
+  return shape.map((s, i) => {
+    let kwh = s * house + (sp * (1 - v.shift / 100)) / 48;
+    if (cheap.has(i)) kwh += (wa + (sp * v.shift) / 100) / cheap.size;
+    if (i >= 16 && i < 36) kwh -= (sun * sunny[i - 16]) / total;
+    return kwh;
+  });
+}
+
+/** A year's electricity on one tariff, with a heat pump (`cop`) or without, in pounds, standing charge included. */
+function peHeatTariffYear(v, cfg, model, tariff, B, cop) {
+  let cost = 0;
+  const exp = tariff.export_p ?? v.exp, cap = B * cfg.usable;
+  cfg.months.forEach((q, m) => {
+    [q[0], q[2], q[4]].forEach((t) => {                              // a cold, a middling and a mild day
+      const e = cop === null ? { s: 0, w: 0 } : model.elec(t, cop);
+      const load = peHeatLoad(v, cfg, tariff.prices, e.s, e.w, v.solar * cfg.sun[m]);
+      cost += (peHeatCheapestDay(load, tariff.prices, exp, cap, v.kw, cfg.efficiency, cfg.sell) + (tariff.standing_p ?? cfg.standing ?? 0) / 100)
+        * (PE_HEAT_LEN[m] / 3);
+    });
+  });
+  return cost;
+}
+
+/** Every tariff with the heat pump, on today's battery and on `other` kWh, cheapest first. */
+function peHeatTariffs(v, cfg, data, other) {
+  const model = peHeatModel(v, cfg), list = [];
+  if (data.own) {
+    list.push({ name: "Your tariff, with smart slots as lately", ...data.own, mine: true });
+    list.push({ name: "Your tariff, without smart slots", ...data.own, prices: data.own.without_slots });
+  }
+  list.push(...(data.tariffs || []));
+  const c = { ...cfg, shape: data.house_shape, standing: data.own ? data.own.standing_p : 0 };
+  return list.map((t) => ({ name: t.name, mine: !!t.mine,
+    notes: [t.notes, t.standing_p === null ? "standing charge not published: yours used" : ""].filter(Boolean).join("; "),
+    keep: peHeatTariffYear(v, c, model, t, cfg.battery, v.cop),
+    big: peHeatTariffYear(v, c, model, t, other, v.cop) }))
+    .sort((a, b) => a.keep - b.keep);
 }
 
 function peHeatUpfront(v, cfg, B) {
@@ -250,20 +345,28 @@ class PowerEngineHeatpumpCard extends (typeof HTMLElement !== "undefined" ? HTML
       .key{display:flex;gap:12px;flex-wrap:wrap;font-size:.82em;color:var(--secondary-text-color);margin:4px 0}
       .key i{display:inline-block;width:14px;height:4px;border-radius:2px;margin-right:5px;vertical-align:middle}
       .tip{position:absolute;pointer-events:none;background:var(--card-background-color,#fff);border:1px solid var(--divider-color);border-radius:8px;padding:6px 9px;font-size:.82em;display:none;box-shadow:0 4px 14px #0003;white-space:pre;z-index:9}
-      @container (max-width:820px){.wrap{grid-template-columns:minmax(0,1fr)}.controls{order:2}.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
+      @container (max-width:820px){.wrap{grid-template-columns:minmax(0,1fr)}.controls{order:2}}
+      .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.col{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-content:start}
+      .col h3,.col>p{grid-column:1/-1;margin:0}.col.win h3{color:var(--b)}
+      .row{display:grid;grid-template-columns:minmax(120px,240px) minmax(0,1fr);gap:8px;padding:7px 0;border-top:1px solid var(--divider-color);font-size:.86em}
+      .row.mine{font-weight:600}.name small{display:block;color:var(--secondary-text-color);font-weight:400}
+      .bar{display:flex;align-items:center;gap:6px;margin:2px 0}.bar i{display:block;height:9px;border-radius:2px;flex:none;max-width:calc(100% - 56px)}
+      @container (max-width:820px){.tiles{grid-template-columns:minmax(0,1fr)}}
+      @container (max-width:560px){.row{grid-template-columns:minmax(0,1fr);gap:2px}}
       </style><div style="position:relative"><div class="wrap">
       <ha-card class="controls">${PE_HEAT_SLIDERS.map((s) => (s.length === 1 ? `<h4>${s[0]}</h4>`
         : `<label>${s[1]}<b data-o="${s[0]}"></b><input type="range" data-k="${s[0]}" min="${Math.min(s[2], this._defaults[s[0]])}" max="${Math.max(s[3], this._defaults[s[0]])}" step="${s[4]}" value="${start(s[0])}"></label>`)).join("")}
         <label><input type="checkbox" class="sell"${saved.sell ? " checked" : ""}> Count selling spare battery energy</label>
         <button class="reset">Reset to your figures</button></ha-card>
-      <section><div class="tiles"></div><div class="two">
+      <section><div class="tiles"></div><p class="extra"></p><div class="two">
         <ha-card><h3>Yearly running cost by battery size</h3><p>Heat and house electricity, or gas and house electricity</p><div class="key k1"></div><div class="c1"></div></ha-card>
         <ha-card><h3 class="t2"></h3><p>Savings less what you'd pay up front. The dot is each line's best size.</p><div class="key k2"></div><div class="c2"></div></ha-card>
         <ha-card><h3>Heating cost month by month</h3><p>Gas against heat pump at the best battery size</p><div class="key k3"></div><div class="c3"></div></ha-card>
         <ha-card><h3>A very cold day (${PE_HEAT_COLD} °C)</h3><p class="p4"></p><div class="key k4"></div><div class="c4"></div></ha-card>
         <ha-card><h3>Your gas use against outside temperature</h3><p class="p5"></p><div class="c5"></div></ha-card>
         <ha-card><h3>What this assumes</h3><p class="notes"></p></ha-card>
-      </div></section></div><div class="tip"></div></div>`;
+      </div>
+      <ha-card><h3>Other tariffs with a heat pump</h3><p>A year's electricity, standing charge included, at each tariff's prices over the last month. Cheapest with your battery first.</p><div class="key k6"></div><div class="tariffs"><p>Working…</p></div></ha-card></section></div><div class="tip"></div></div>`;
     const root = this.shadowRoot;
     root.querySelector(".controls").addEventListener("input", (ev) => {
       const keep = this._saved();                       // only what you move is remembered; the rest follows your data
@@ -288,27 +391,53 @@ class PowerEngineHeatpumpCard extends (typeof HTMLElement !== "undefined" ? HTML
       hotWater: this._year ? this._year.hotWater : 5, battery: data.battery_kwh, usable: data.usable,
       efficiency: data.efficiency, night: data.house_night_kwh || 0, sell: q(".sell").checked };
     const run = peHeatRun(v, cfg), { model, gas, sizes, cops, runs, bests } = run, NOW = cfg.battery;
-    const best = bests[1], up = peHeatUpfront(v, cfg, best.B);
-    const other = best.B > NOW ? best.B : sizes.find((b) => b >= NOW * 2) || sizes[sizes.length - 1];
-    const big = runs[1].find((x) => x.B === other), now = runs[1][0];
-    const extra = peHeatUpfront(v, cfg, other) - peHeatUpfront(v, cfg, NOW), more = big.save - now.save;
+    const best = bests[1];
+    const now = runs[1][0], big = runs[1].slice(1).reduce((a, b) => (b.gain > a.gain ? b : a));
+    const other = big.B;
     const tile = (k, val, sub, cls) => `<ha-card><div class="k">${k}</div><div class="v ${cls || ""}">${val}</div><div class="k">${sub}</div></ha-card>`;
-    q(".tiles").innerHTML =
-      tile("Best battery size", `${best.B} kWh`, best.B === NOW ? "keep the one you have" : `new set, replacing ${NOW} kWh`)
-      + tile("Saving a year", peHeatGbp(best.save), "against gas, running costs", best.save > 0 ? "ok" : "bad")
-      + tile("Up-front cost", peHeatGbp(up), `heat pump${best.B > NOW ? " and battery" : ""}, after grant`)
-      + tile("Pays back in", best.save > 0 ? `${Math.max(0, up / best.save).toFixed(1)} years` : "never",
-        `${peHeatGbp(Math.abs(best.gain))} ${best.gain >= 0 ? "ahead" : "behind"} after ${v.years} years`, best.gain >= 0 ? "ok" : "bad")
-      + tile(`A ${other} kWh battery instead of ${NOW}`, `${peHeatGbp(more)} a year more`,
-        `costs ${peHeatGbp(extra)}, ${more > 0 ? `pays back in ${Math.round(extra / more)} years` : "never pays back"}`)
-      + tile("Heat pump size", `${Math.ceil(((model.space(PE_HEAT_COLD) + model.hw) / 24) * 1.25)} kW`,
-        `uses ${Math.round(best.hp).toLocaleString("en-GB")} kWh of electricity a year`);
+    const column = (title, x, note, wins) => {
+      const cost = peHeatUpfront(v, cfg, x.B);
+      return `<div class="col${wins ? " win" : ""}"><h3>${title}: ${x.B} kWh</h3><p>${note}${wins ? " · <b>further ahead</b>" : ""}</p>`
+        + tile("Saving a year", peHeatGbp(x.save), "against gas, running costs", x.save > 0 ? "ok" : "bad")
+        + tile("Up-front cost", peHeatGbp(cost), `heat pump${x.B > NOW ? " and new battery" : ""}, after grant`)
+        + tile("Pays back in", x.save > 0 ? `${Math.max(0, cost / x.save).toFixed(1)} years` : "never", "up-front cost against the yearly saving")
+        + tile(`After ${v.years} years`, `${peHeatGbp(Math.abs(x.gain))} ${x.gain >= 0 ? "ahead" : "behind"}`, "savings less up-front cost", x.gain >= 0 ? "ok" : "bad")
+        + "</div>";
+    };
+    const extra = peHeatUpfront(v, cfg, other) - peHeatUpfront(v, cfg, NOW), more = big.save - now.save;
+    q(".tiles").innerHTML = column("Keep your battery", now, "nothing new to buy for the battery", best.B === NOW)
+      + column("Best new battery", big, `replacing your ${NOW} kWh set`, best.B !== NOW);
+    q(".extra").textContent = `The bigger battery costs ${peHeatGbp(extra)} more and saves ${peHeatGbp(more)} a year more`
+      + `${more > 0 && extra > 0 ? `, so on its own it pays back in ${extra / more > 50 ? "more than 50" : (extra / more).toFixed(1)} years` : more > 0 ? "" : ", so it never pays for itself"}. `
+      + `Heat pump: about ${Math.ceil(((model.space(PE_HEAT_COLD) + model.hw) / 24) * 1.25)} kW, using ${Math.round(best.hp).toLocaleString("en-GB")} kWh of electricity a year.`;
+    clearTimeout(this._later);                                       // the tariffs take a moment: after the sliders rest
+    this._later = setTimeout(() => this._tariffs(v, cfg, gas, other), 250);
     this._charts(v, cfg, run, best, other);
     const from = this._year ? `from ${this._days.length} days of your gas use` : "an assumed figure: set it from a bill";
     q(".notes").textContent = `Gas a year starts ${from}. Hot water ${cfg.hotWater.toFixed(1)} kWh of gas a day, kept in a cylinder. `
       + `Heat loss about ${((model.perDegree * v.eff) / 2400).toFixed(2)} kW per degree. Outside temperatures: the last year where you live. `
       + `House use, solar and prices from PowerEngine's records. Battery as configured, no ageing. Installed price, grant and battery price are `
-      + `UK guide figures, not quotes. This is a simplified sum, not a half-hour replay. ${this._gas.note}`;
+      + `UK guide figures, not quotes. The tiles and graphs price the day at your standard day rate, so they don't count smart slots: the tariff comparison does. This is a simplified sum, not a half-hour replay. ${this._gas.note}`;
+  }
+
+  _tariffs(v, cfg, gas, other) {
+    const root = this.shadowRoot, box = root.querySelector(".tariffs");
+    if (!box) return;
+    const rows = peHeatTariffs(v, cfg, this._data, other);
+    if (!rows.length) {
+      box.innerHTML = "<p>No tariff prices yet. They arrive after the Tariff simulator's next overnight run.</p>";
+      return;
+    }
+    const own = this._data.own ? this._data.own.standing_p * 3.65 : 0;
+    const keeping = gas.cost + own;                                   // the gas case, with the same standing charge
+    const top = Math.max(keeping, ...rows.map((r) => Math.max(r.keep, r.big)), 1);
+    const bar = (x, col, label) => `<div class="bar"><i style="width:${Math.max(0, (100 * x) / top)}%;background:${col}"></i><span>${peHeatGbp(x)}${label}</span></div>`;
+    const safe = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;");
+    box.innerHTML = rows.map((r) => `<div class="row${r.mine ? " mine" : ""}"><div class="name">${safe(r.name)}${r.notes ? `<small>${safe(r.notes)}</small>` : ""}</div>
+      <div>${bar(r.keep, "var(--b)", "")}${bar(r.big, "var(--c)", "")}</div></div>`).join("")
+      + `<div class="row"><div class="name">Keeping gas, on your tariff</div><div>${bar(keeping, "var(--gas)", "")}</div></div>`;
+    root.querySelector(".k6").innerHTML = [["var(--b)", `Heat pump, ${cfg.battery} kWh battery`], ["var(--c)", `Heat pump, ${other} kWh battery`], ["var(--gas)", "Gas boiler"]]
+      .map(([c, t]) => `<span><i style="background:${c}"></i>${t}</span>`).join("");
   }
 
   _charts(v, cfg, run, best, other) {
@@ -441,5 +570,5 @@ if (typeof customElements !== "undefined" && !customElements.get("powerengine-he
   customElements.define("powerengine-heatpump-card", PowerEngineHeatpumpCard);
 }
 if (typeof module !== "undefined") {
-  module.exports = { ...module.exports, peHeatMonths, peHeatDays, peHeatGasYear, peHeatRun, peHeatDefaults, peHeatUpfront };
+  module.exports = { ...module.exports, peHeatCheapestDay, peHeatTariffs, peHeatMonths, peHeatDays, peHeatGasYear, peHeatRun, peHeatDefaults, peHeatUpfront };
 }
