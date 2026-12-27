@@ -2,6 +2,20 @@
 
 Every release lists **Behaviour changes** (anything that changes what PowerEngine does to your system) first.
 
+## 0.9.283 (beta)
+
+### Behaviour changes
+
+None to how your battery, inverter or car are controlled.
+
+### Heat pump page: summer cooling
+
+- New slider, **Separate air-con you'd otherwise buy**: if you would pay for air conditioning anyway, that money comes off the heat pump's up-front cost.
+- New slider, **Extra to make the heat pump cool**: the cost of fan coils and anything else needed, which goes on.
+- Both start at £0, so nothing changes until you move them. Where the result is cheaper up front than buying air-con, the page says so.
+
+Cooling's own running cost is left out, taking it as much the same either way. An air-to-water heat pump on radiators gives little cooling, so ask an installer what yours would need.
+
 ## 0.9.282 (beta)
 
 ### Behaviour changes
