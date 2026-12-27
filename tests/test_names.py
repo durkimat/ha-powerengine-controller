@@ -114,7 +114,7 @@ def test_waterfall_labels():
     days = [_day("2026-09-21", none=10, solar=8, tariff=7, self_use_adj=5, actual_adj=4, carry=0.2,
                  events_metered=1.0, axle_income=0.6, paid=4.6)]
     labels = [s["label"] for s in waterfall(days, "yesterday")["steps"]]
-    assert "EDF tariff" in labels and "Axle & free power" in labels and labels[-1] == "You paid (after Axle payments)"
+    assert "EDF tariff" in labels and "Axle" in labels and labels[-1] == "You paid (after Axle payments)"
     nm.set_current(octopus_names())
     labels = [s["label"] for s in waterfall(days, "yesterday")["steps"]]
     assert "Octopus tariff" in labels and not any("EDF" in x for x in labels)

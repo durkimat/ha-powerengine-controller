@@ -7,7 +7,7 @@
  * an HA event; the app validates, writes config.yaml (with a backup) and
  * reports the result.
  */
-const CARD_VERSION = "0.9.278";
+const CARD_VERSION = "0.9.279";
 const VERSION_SENSOR = "sensor.pe_diag_version";
 const MODE_SENSOR = "sensor.pe_state_operation_mode";
 const CATALOGUE_SENSOR = "sensor.pe_map_catalogue";
@@ -3711,7 +3711,7 @@ const WATERFALL_PERIODS = [
   { key: "custom", label: "Custom" },
 ];
 
-const WATERFALL_FIELDS = ["none", "solar", "tariff", "actual_adj", "carry", "events_metered", "axle_income"];
+const WATERFALL_FIELDS = ["none", "solar", "tariff", "actual_adj", "carry", "events_metered", "axle_income", "free_metered"];
 
 function waterfallCustom(daily, from, to, names) {
   // The steps for the days from..to (YYYY-MM-DD, inclusive) out of the app's per-day rows.
@@ -3737,7 +3737,9 @@ function waterfallSteps(chosen, names) {
     { label: "PowerEngine", kind: "step", value: r2(r5 - rTariff) },
   ];
   if (r2(sums.events_metered - sums.axle_income) !== 0) {
-    steps.push({ label: `${nm.event} & free power`, kind: "step", value: r2(r6 - r5) });
+    // named after what happened: a grid event (it pays), free power, or both
+    const label = !r2(sums.axle_income) ? "Free power" : r2(sums.free_metered) ? `${nm.event} & free power` : nm.event;
+    steps.push({ label, kind: "step", value: r2(r6 - r5) });
   }
   const verb = r6 < -0.005 ? "You were paid" : "You paid";
   steps.push({ label: r2(sums.axle_income) > 0 ? `${verb} (after ${nm.event} payments)` : verb, kind: "total", value: r6 });
@@ -4039,7 +4041,7 @@ function waterfallShortLabel(label) {
   if (l.startsWith("You paid")) return "You paid";
   if (l.startsWith("You were paid")) return "You were paid";
   if (/(^| )tariff$/.test(l)) return "Tariff";                       // "EDF tariff", "Octopus tariff", plain "tariff"
-  if (l.endsWith(" & free power")) return l.slice(0, -" & free power".length);   // the event source: "Axle"
+  if (l.endsWith(" & free power")) return "Events";                  // both kinds: neither name alone is true
   return l;
 }
 
