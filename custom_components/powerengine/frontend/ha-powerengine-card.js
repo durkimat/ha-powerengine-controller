@@ -11757,6 +11757,7 @@ const PE_TODAY_CSS = `
   .pick { fill: var(--primary-text-color); opacity: .1; }
   .keys .strip { flex-basis: 100%; text-align: center; margin-top: 2px; }
   .keys { display: flex; flex-wrap: wrap; gap: 4px 12px; justify-content: center; font-size: 11px; color: var(--secondary-text-color); margin-top: 6px; }
+  .chart.loading { opacity: .35; pointer-events: none; }
   .note { text-align: center; font-size: 11px; color: var(--secondary-text-color); margin-top: 4px; }
   .mini { display: flex; justify-content: center; margin-bottom: 4px; }
   .days { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 2px 0 6px; }
@@ -11876,6 +11877,10 @@ class PowerEngineTodayCard extends (typeof HTMLElement !== "undefined" ? HTMLEle
     root.querySelectorAll(".views button").forEach((b) => b.setAttribute("aria-pressed", String(b.textContent === this._view)));
     this._days();
     const chart = root.querySelector(".chart"), keys = root.querySelector(".keys");
+    // while another day is on its way, the last chart stays, faded: emptying the space would make the page jump
+    const waiting = !rows && this._day !== null && !this._failed && !!chart.querySelector("svg");
+    chart.classList.toggle("loading", waiting);
+    if (waiting) return;
     if (!rows) {
       keys.textContent = "";
       chart.innerHTML = `<div class="note">${this._day === null ? "Nothing to show yet." : this._failed ? "That day didn't load. Try the arrows again." : "Loading that day…"}</div>`;
