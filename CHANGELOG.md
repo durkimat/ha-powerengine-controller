@@ -2,6 +2,13 @@
 
 Every release lists **Behaviour changes** (anything that changes what PowerEngine does to your system) first.
 
+## 0.9.286 (beta)
+
+### Behaviour changes
+
+- The Today chart's **Today** button is now always shown, greyed out when you're on today, and the date keeps a fixed
+  width, so the arrows and date no longer shift as you change day.
+
 ## 0.9.285 (beta)
 
 ### Behaviour changes
