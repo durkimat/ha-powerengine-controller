@@ -43,6 +43,7 @@ from pe_core import (
     standing,
     testwrite,
     v2history,
+    v2today,
 )
 from pe_core import learn as learning
 from pe_core import override as manual
@@ -338,6 +339,7 @@ class Engine:
         self._today_day_sent = None                          # the day sensor.pe_state_today_day already shows
         self._today_earliest = (None, None)                  # (today, the oldest recorded day), read once a day
         self._v2, self._v2_lock, self._v2_saved = None, threading.Lock(), None     # engine v2 (_engine_v2)
+        self._v2_shown = None                                # (its value result, the battery facts) for the screen
         self._v2_cache, self._v2_learned_sig = {}, None
         self._no_data_since = None                 # when the readings last went missing (see DATA_GAP_GRACE_S)
         try:   # keep the activity log across restarts (it lives in the entity's attributes)
@@ -927,6 +929,7 @@ class Engine:
         now, was = ENGINE_LABELS[self._engine_choice()], ENGINE_LABELS.get(was, was)
         self._save_engine_state()
         self._v2 = None                                    # rebuilt from the saved state; its first step revalues
+        self._v2_shown = None
         self._v2_cache, self._v2_learned_sig = {}, None
         self.log(f"Engine changed from {was} to {now}: the mode (Active, Passive or Pause) is unchanged; "
                  + ("engine v2 works out its values on its next tick" if self._engine_name() == "v2"
@@ -1034,6 +1037,10 @@ class Engine:
                 if key == "state_engine":                      # it also names the choice (v2 or 2.1 beta)
                     attrs = {**attrs, "choice": self._engine_choice(), "profile": self._engine_profile()}
                 self._publish_if_changed(key, state, attrs)
+            if not preview and out.value is not None and (out.revalued or self._v2_shown is None):
+                self._v2_shown = (out.value, self._v2_facts(r))      # what the Today chart and "Next" show
+                self._publish_v2_next(r.now)
+                self._publish_today()
             self._record_v2_history(r.now, out, send, preview, r)
             self._record_forecast_log(r.now, out, r)
             marks["publish"] = monotonic() - started
@@ -1989,6 +1996,8 @@ class Engine:
         except Exception as err:
             self.log(f"Could not forecast inverter writes: {err!r}", level="WARNING")
         for key, (state, attrs) in plan_entity_states(self.plan, extra).items():
+            if key.startswith("plan_next") and self._engine_name() == "v2":
+                continue                                   # v1's next change is not what will happen
             if key == "plan_headline" and self._stopped_why():
                 text = f"Control stopped, so this plan is not being sent to the inverter. {attrs.get('text', state)}"
                 state, attrs = text[:254], dict(attrs, text=text)
@@ -2003,15 +2012,15 @@ class Engine:
             tz = self.tz or timezone.utc
             now = datetime.now(timezone.utc)
             day = now.astimezone(tz).date()
-            plan = getattr(self, "plan", None)
-            view = today_view(self.costbook.day_records(day), plan.slots if plan else [], now, tz)
+            planned_slots = self._shown_plan_slots(now)
+            view = today_view(self.costbook.day_records(day), planned_slots, now, tz)
             first = self._today_earliest
             if first[0] != day or first[1] >= day.isoformat():       # read again until an older day exists
                 recorded = self.costbook.recorded_days()
                 self._today_earliest = (day, recorded[0] if recorded else day.isoformat())
             view["earliest"] = min(self._today_earliest[1], day.isoformat())     # for the day stepper
             tomorrow = day + timedelta(days=1)
-            ahead = today_view([], plan.slots if plan else [], now, tz, tomorrow)
+            ahead = today_view([], planned_slots, now, tz, tomorrow)
             planned = any(v is not None for v in ahead["soc"])
             view["latest"] = (tomorrow if planned else day).isoformat()          # how far forward the stepper goes
             self._publish_if_changed("state_today", day.isoformat(), view)
@@ -2024,6 +2033,23 @@ class Engine:
                 self._publish_if_changed("state_today_day", asked.isoformat(), ahead)
         except Exception as err:
             self._warn_daily("today_view", f"Could not build today's chart: {err!r}")
+
+    def _shown_plan_slots(self, now):
+        """The half-hours ahead of the engine in use: v2's expected path when v2 runs (v1's plan is not what will
+        happen then), else v1's plan."""
+        if self._engine_name() == "v2":
+            vr, facts = self._v2_shown or (None, None)
+            return v2today.plan_slots(vr, facts, now)
+        plan = getattr(self, "plan", None)
+        return plan.slots if plan else []
+
+    def _publish_v2_next(self, now):
+        """"Next in the plan" from engine v2's expected timeline (v1's is left unpublished while v2 runs)."""
+        vr = (self._v2_shown or (None,))[0]
+        if vr is None:
+            return
+        text = v2today.next_changes(vr, now, self.tz or timezone.utc)
+        self._publish_if_changed("plan_next", (text or "no change planned")[:254], {})
 
     def _on_today_day(self, event_name, data, kwargs):
         """The Today chart's day stepper (pe_today_day {date}): publish that day on sensor.pe_state_today_day. Today

@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from pe_core.energy import HalfHour
+from pe_core.energy import HalfHour, Recorder
 from pe_core.readings import Readings
 from pe_core.todayview import day_bounds, today_view
 
@@ -22,7 +22,8 @@ def _rec(i, **kw):
 def _slot(i, price=0.0666, slot_price=None):
     start = datetime(2026, 12, 13, tzinfo=timezone.utc) + timedelta(minutes=30 * i)
     return SimpleNamespace(slot=SimpleNamespace(start=start, price=price, slot_price=slot_price, solar_kwh=0.0,
-                                                load_kwh=0.45), soc_end=91.5, grid_import=1.5, grid_export=0.0,
+                                                load_kwh=0.45, free=False),
+                           soc_end=91.5, grid_import=1.5, grid_export=0.0,
                            action="grid_charge")
 
 
@@ -44,6 +45,25 @@ def test_the_price_is_the_one_the_half_hour_was_priced_at_and_a_change_shows_wha
                        _rec(9, cmd="mixed")], [], now, UK)
     assert view["price"][8] == 6.66 and view["act"][8] == "export"
     assert view["act"][9] == "mixed"                                          # recorded before this was kept
+
+
+def test_free_power_ahead_costs_nothing_on_the_chart():
+    now = datetime(2026, 12, 13, 5, 10, tzinfo=timezone.utc)
+    free = _slot(11)
+    free.slot.free = True
+    assert today_view([], [free], now, UK)["price"][11] == 0.0
+
+
+def test_the_reading_that_closes_a_half_hour_keeps_its_prices_to_itself():
+    rec = Recorder()
+    t0 = datetime(2026, 12, 13, 22, 30, tzinfo=timezone.utc)
+    paid = dict(import_rate=0.0666, grid_power=1000.0, battery_power=0.0, house_power=1000.0, battery_soc=50.0)
+    for s in range(0, 1800, 30):
+        assert rec.add(Readings(now=t0 + timedelta(seconds=s), **paid)) is None
+    done = rec.add(Readings(now=t0 + timedelta(seconds=1810), **{**paid, "import_rate": 0.0, "free_active": True}))
+    assert (done.free, done.import_rate) == (False, 0.0666)
+    assert done.seconds == pytest.approx(1800)                      # its last seconds still counted
+    assert rec.current.free
 
 
 def test_a_half_hour_keeps_how_long_each_action_ran():
@@ -95,6 +115,8 @@ def test_the_app_offers_tomorrow_only_when_the_plan_reaches_it():
                               _today_day_sent=None, _get_publisher=lambda: True, _warn_daily=pytest.fail,
                               _publish_if_changed=lambda key, state, attrs, to=sent: to.update({key: (state, attrs)}))
         app._publish_today = lambda app=app: PowerEngine._publish_today(app)
+        app._engine_name = lambda: "v1"
+        app._shown_plan_slots = lambda now, app=app: PowerEngine._shown_plan_slots(app, now)
         PowerEngine._publish_today(app)
         assert sent["state_today"][1]["latest"] == latest.isoformat()
         PowerEngine._on_today_day(app, TODAY_DAY_EVENT, {"date": tomorrow.isoformat()}, {})

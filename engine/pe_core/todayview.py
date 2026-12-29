@@ -60,6 +60,8 @@ def today_view(records: list[dict], slots, now: datetime, tz, day: date | None =
         if i is None or i < current:
             continue
         price = ps.slot.slot_price if ps.slot.slot_price is not None else ps.slot.price   # the tariff's, unweighted
+        if ps.slot.free:
+            price = 0.0                                              # the meter shows a rate; nothing is charged
         out["soc"][i] = _r(ps.soc_end, 0)
         out["solar"][i] = _r(ps.slot.solar_kwh)
         out["house"][i] = _r(ps.slot.load_kwh)
