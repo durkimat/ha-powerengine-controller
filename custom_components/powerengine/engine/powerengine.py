@@ -208,7 +208,7 @@ DEMO_EVENT, DEMO_RESULT_EVENT = "pe_demo", "pe_demo_result"
 OVERRIDE_EVENT, OVERRIDE_RESULT_EVENT = "pe_override", "pe_override_result"
 HISTORY_DAY_EVENT = "pe_history_day"
 V2_HISTORY_DAY_EVENT = "pe_v2_history_day"
-TODAY_DAY_EVENT = "pe_today_day"                     # the new dashboard's Today chart asks for an earlier day
+TODAY_DAY_EVENT = "pe_today_day"                     # the new dashboard's Today chart asks for another day
 # the Config page's test announcement (admin only)
 ALEXA_TEST_EVENT, ALEXA_TEST_RESULT_EVENT = "pe_alexa_test", "pe_alexa_test_result"
 # a message from elsewhere, and the Config page's test of a notification channel
@@ -2010,18 +2010,24 @@ class Engine:
                 recorded = self.costbook.recorded_days()
                 self._today_earliest = (day, recorded[0] if recorded else day.isoformat())
             view["earliest"] = min(self._today_earliest[1], day.isoformat())     # for the day stepper
+            tomorrow = day + timedelta(days=1)
+            ahead = today_view([], plan.slots if plan else [], now, tz, tomorrow)
+            planned = any(v is not None for v in ahead["soc"])
+            view["latest"] = (tomorrow if planned else day).isoformat()          # how far forward the stepper goes
             self._publish_if_changed("state_today", day.isoformat(), view)
             asked = self._today_date
             if asked is not None and asked < day and self._today_day_sent != asked:
                 self._publish_if_changed("state_today_day", asked.isoformat(),
                                          today_view(self.costbook.day_records(asked), [], now, tz, asked))
                 self._today_day_sent = asked
+            elif asked == tomorrow:                                              # the plan moves: publish each change
+                self._publish_if_changed("state_today_day", asked.isoformat(), ahead)
         except Exception as err:
             self._warn_daily("today_view", f"Could not build today's chart: {err!r}")
 
     def _on_today_day(self, event_name, data, kwargs):
         """The Today chart's day stepper (pe_today_day {date}): publish that day on sensor.pe_state_today_day. Today
-        itself (or later) means no earlier day is wanted."""
+        itself means no other day is wanted."""
         if event_name != TODAY_DAY_EVENT or self.costbook is None:
             return
         try:
@@ -2029,9 +2035,9 @@ class Engine:
         except ValueError:
             return
         today = datetime.now(timezone.utc).astimezone(self.tz or timezone.utc).date()
-        if day < today - timedelta(days=KEEP_DAYS):
+        if day < today - timedelta(days=KEEP_DAYS) or day > today + timedelta(days=1):
             return
-        self._today_date = day if day < today else None
+        self._today_date = None if day == today else day
         self._publish_today()
 
     def _snapshot_plan(self, now):

@@ -245,3 +245,14 @@ test("the saving's parts are one bar and a key in the same card, a cost part hat
   assert.match(html, /style="width:7\.1%/);                                    // 0.85 of 11.97 (sizes ignore the sign)
   assert.doesNotMatch(peSummary({ saved: 1, paid: 1, none: 2, parts: [] }, {}), /Where the saving came from/);
 });
+
+test("tomorrow is all plan: a label, no now line, every half-hour faded", () => {
+  assert.equal(today.peDayLabel("2026-12-30", "2026-12-29"), "Tomorrow");
+  const rows = today.peTodayRows({ soc: [50, 60], price: [25, 7], solar: [0, 0], house: [0.2, 0.2], car: [0, 0], grid: [0.5, 0.5], act: ["hold", "grid_charge"] });
+  const tl = today.peTimeline(rows, -1, null, true), clock = today.peClock(rows, -1, null, "Money", 15, true);
+  assert.match(tl, /00:00 · planned/);
+  assert.doesNotMatch(tl, /class="now"/);
+  assert.doesNotMatch(tl, /opacity="0\.7"/);
+  assert.match(clock, /to pay/);
+  assert.doesNotMatch(tl + clock, /NaN|undefined/);
+});

@@ -1,8 +1,9 @@
 """Today on one time line (sensor.pe_state_today), for the new dashboard's Today chart.
 
 One value for each half-hour from local midnight: what was recorded for the half-hours that are over, and what the plan
-expects from the one now running on. Energy is kWh in the half-hour, the battery level is % at its end, and `grid` is
-bought (+) less sold (-). A half-hour with nothing known is None, never zero. Small: about 2 KB.
+expects from the one now running on. Tomorrow is all plan, as far as the plan reaches. Energy is kWh in the half-hour,
+the battery level is % at its end, and `grid` is bought (+) less sold (-). A half-hour with nothing known is None, never
+zero. Small: about 2 KB.
 """
 
 from __future__ import annotations
@@ -25,13 +26,15 @@ def _r(value, places=2):
 
 
 def today_view(records: list[dict], slots, now: datetime, tz, day: date | None = None) -> dict:
-    """`records` are the day's half-hour records (costbook.day_records), `slots` the plan's PlanSlots. `day`: an earlier
-    day to show instead (every half-hour is over, so it is all recorded and there is no plan); `past` says so."""
+    """`records` are the day's half-hour records (costbook.day_records), `slots` the plan's PlanSlots. `day`: another
+    day to show instead. An earlier one is all recorded with no plan (`past` says so), a later one is all plan
+    (`future`)."""
     today = now.astimezone(tz).date()
     past = day is not None and day < today
-    day = day if past else today
+    future = day is not None and day > today
+    day = day if past or future else today
     start, n = day_bounds(day, tz)
-    current = n if past else int((now - start).total_seconds() // 1800)
+    current = n if past else 0 if future else int((now - start).total_seconds() // 1800)
     out: dict = {k: [None] * n for k in KEYS}
 
     def index(when: datetime) -> int | None:
@@ -64,4 +67,5 @@ def today_view(records: list[dict], slots, now: datetime, tz, day: date | None =
         out["price"][i] = None if price is None else round(price * 100, 2)
         out["act"][i] = ps.action
     return {"date": day.isoformat(), "start": start.astimezone(tz).isoformat(timespec="seconds"),
-            "now": max(0, min(n - 1, current)), **({"past": True} if past else {}), **out}
+            "now": max(0, min(n - 1, current)), **({"past": True} if past else {}),
+            **({"future": True} if future else {}), **out}
