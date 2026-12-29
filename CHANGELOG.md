@@ -2,6 +2,13 @@
 
 Every release lists **Behaviour changes** (anything that changes what PowerEngine does to your system) first.
 
+## 0.9.285 (beta)
+
+### Behaviour changes
+
+- The Today chart no longer collapses while another day loads: the chart you were looking at stays, faded, until the
+  new one arrives, so the page doesn't jump.
+
 ## 0.9.284 (beta)
 
 ### Behaviour changes
