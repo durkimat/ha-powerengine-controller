@@ -2,6 +2,18 @@
 
 Every release lists **Behaviour changes** (anything that changes what PowerEngine does to your system) first.
 
+## 0.9.288 (beta)
+
+### Behaviour changes
+
+- With engine v2 in use, the Today chart and "Next" now show engine v2's plan. They showed engine v1's plan, which is
+  not what runs: during free power it only charged.
+- Free power ahead is priced as free on the Today chart.
+- The half hour before a free power session is no longer recorded as free, which had made costs a little too low.
+  Half hours already recorded that way are left as they are.
+- The Now page says "Free power until ..." at the top during a session.
+- No change to how the battery is controlled.
+
 ## 0.9.287 (beta)
 
 ### Behaviour changes
