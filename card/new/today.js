@@ -280,7 +280,7 @@ const PE_TODAY_CSS = `
   .days button { background: none; border: 1px solid var(--divider-color); color: var(--primary-text-color); border-radius: 16px;
     min-width: 36px; height: 32px; font: inherit; cursor: pointer; }
   .days button:disabled { opacity: .35; cursor: default; }
-  .days .date { position: relative; min-width: 120px; text-align: center; font-weight: 600; border: 1px solid var(--divider-color);
+  .days .date { position: relative; width: 130px; text-align: center; font-weight: 600; border: 1px solid var(--divider-color);
     border-radius: 16px; height: 32px; line-height: 32px; cursor: pointer; padding: 0 10px; }
   .days .date input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
   .days .today { padding: 0 12px; }
@@ -378,13 +378,12 @@ class PowerEngineTodayCard extends (typeof HTMLElement !== "undefined" ? HTMLEle
     box.innerHTML = `<button class="prev" aria-label="The day before"${peShiftDay(day, -1, a.earliest, today) ? "" : " disabled"}>‹</button>`
       + `<label class="date"><span>${peDayLabel(day, today, true)}</span><input type="date" min="${a.earliest}" max="${latest}" value="${day}"></label>`
       + `<button class="next" aria-label="The day after"${peShiftDay(day, 1, a.earliest, latest) ? "" : " disabled"}>›</button>`
-      + (this._day === null ? "" : `<button class="today">Today</button>`);
+      + `<button class="today"${this._day === null ? " disabled" : ""}>Today</button>`;      // always there, so the arrows stay put
     const step = (d) => { const next = peShiftDay(this._day === null ? today : this._day, d, a.earliest, latest); if (next) this._goto(next); };
     box.querySelector(".prev").addEventListener("click", () => step(-1));
     box.querySelector(".next").addEventListener("click", () => step(1));
     box.querySelector("input").addEventListener("change", (ev) => { if (ev.target.value) this._goto(ev.target.value); });
-    const t = box.querySelector(".today");
-    if (t) t.addEventListener("click", () => this._goto(today));
+    box.querySelector(".today").addEventListener("click", () => this._goto(today));
   }
 
   _draw() {
