@@ -4,6 +4,8 @@ from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
+import pytest
+
 from pe_core.energy import HalfHour
 from pe_core.readings import Readings
 from pe_core.todayview import day_bounds, today_view
@@ -69,4 +71,31 @@ def test_an_earlier_day_is_all_recorded_with_no_plan_and_no_now():
     assert view["date"] == "2026-12-13" and view["past"] is True and view["now"] == 47
     assert view["soc"][8] is not None and view["soc"][46] is not None and view["soc"][30] is None   # no plan
     assert "past" not in today_view([_rec(8)], [], now, UK)
-    assert today_view([], [], now, UK, date(2026, 12, 16))["date"] == "2026-12-15"       # a later day is today
+
+
+def test_a_later_day_is_all_plan_as_far_as_it_reaches():
+    now = datetime(2026, 12, 12, 23, 40, tzinfo=timezone.utc)
+    view = today_view([], [_slot(0), _slot(9)], now, UK, date(2026, 12, 13))
+    assert view["date"] == "2026-12-13" and view["future"] is True and view["now"] == 0 and "past" not in view
+    assert (view["soc"][0], view["soc"][9], view["soc"][10]) == (92, 92, None)
+    assert "future" not in today_view([], [], now, UK)
+
+
+def test_the_app_offers_tomorrow_only_when_the_plan_reaches_it():
+    from powerengine import TODAY_DAY_EVENT, PowerEngine
+    today = datetime.now(timezone.utc).astimezone(UK).date()
+    tomorrow = today + timedelta(days=1)
+    start = day_bounds(tomorrow, UK)[0]
+    slot = _slot(0)
+    slot.slot.start = start
+    for slots, latest in (([slot], tomorrow), ([], today)):
+        sent = {}
+        app = SimpleNamespace(costbook=SimpleNamespace(day_records=lambda d: [], recorded_days=lambda: []), tz=UK,
+                              plan=SimpleNamespace(slots=slots), _today_earliest=(None, ""), _today_date=None,
+                              _today_day_sent=None, _get_publisher=lambda: True, _warn_daily=pytest.fail,
+                              _publish_if_changed=lambda key, state, attrs, to=sent: to.update({key: (state, attrs)}))
+        app._publish_today = lambda app=app: PowerEngine._publish_today(app)
+        PowerEngine._publish_today(app)
+        assert sent["state_today"][1]["latest"] == latest.isoformat()
+        PowerEngine._on_today_day(app, TODAY_DAY_EVENT, {"date": tomorrow.isoformat()}, {})
+        assert sent["state_today_day"][0] == tomorrow.isoformat() and sent["state_today_day"][1]["future"] is True

@@ -2,6 +2,14 @@
 
 Every release lists **Behaviour changes** (anything that changes what PowerEngine does to your system) first.
 
+## 0.9.284 (beta)
+
+### Behaviour changes
+
+- The Today chart can step forward to **Tomorrow** (the › arrow or the date), showing what the plan expects: battery
+  level, price, sun, home use, buying and selling. It goes as far as the plan does, so late half-hours can be blank
+  until more prices and forecasts arrive. As with earlier days, the arrows need an admin user.
+
 ## 0.9.283 (beta)
 
 ### Behaviour changes

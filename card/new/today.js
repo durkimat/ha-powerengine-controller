@@ -1,7 +1,8 @@
 /* custom:powerengine-today-card: today on one time line, or round a 24 hour clock (the viewer chooses; remembered per
  * browser). What has happened is solid, what is planned is faded. Reads sensor.pe_state_today (pe_core/todayview.py). Admins
  * can step back to earlier days: the card asks for a day with the event pe_today_day and reads it from
- * sensor.pe_state_today_day, which is all recorded (no plan, no "now"). */
+ * sensor.pe_state_today_day, which is all recorded (no plan, no "now"). The same way they can step forward to tomorrow,
+ * which is all plan. */
 
 // one colour per thing, everywhere in the new dashboard (checked for colour blindness, light and dark)
 const PE_COLOURS = { solar: "#b88a00", home: "#1f8fce", car: "#a8329c", battery: "#2f9e44", bought: "#5b50d6", sold: "#d5542c" };
@@ -33,10 +34,11 @@ function peShiftDay(day, delta, earliest, latest) {
   return peDayPayload(out, earliest, latest) ? out : null;
 }
 
-/** "Today", "Yesterday" or "Mon 14 Dec" (`full`: always the date). Pure. */
+/** "Today", "Tomorrow", "Yesterday" or "Mon 14 Dec" (`full`: always the date). Pure. */
 function peDayLabel(day, today, full) {
   if (!full && day === today) return "Today";
   if (!full && peShiftDay(today, -1) === day) return "Yesterday";
+  if (!full && peShiftDay(today, 1) === day) return "Tomorrow";
   const d = new Date(`${day}T12:00:00Z`);
   const part = (o) => new Intl.DateTimeFormat("en-GB", { ...o, timeZone: "UTC" }).format(d);
   return `${part({ weekday: "short" })} ${part({ day: "numeric" })} ${part({ month: "short" })}${day.slice(0, 4) !== today.slice(0, 4) ? ` ${day.slice(0, 4)}` : ""}`;
@@ -141,7 +143,7 @@ function peTimeline(rows, now, probe, over) {
   const ySoc = (v) => 140 - v;
   const top = Math.max(2, ...rows.map((r) => Math.max(r.solar || 0, r.house || 0, Math.abs(r.grid || 0))));
   const yP = (v) => 222 - (Math.max(-top * 0.5, Math.min(top, v)) / top) * 58;
-  const price = peCheap(rows), at = probe === null ? now : probe;
+  const price = peCheap(rows), at = probe === null ? Math.max(0, now) : probe;      // now is -1 on a day still to come
   let out = "";
   const lab = (x, y, t, anchor = "start") => `<text x="${x}" y="${y}" text-anchor="${anchor}" class="lab">${t}</text>`;
   out += lab(8, 33, "Battery · price (1p = 1%)");
@@ -151,7 +153,7 @@ function peTimeline(rows, now, probe, over) {
     out += `<rect x="${peFix(8 + r.i * w)}" y="${peFix(ySoc(h))}" width="${peFix(w - 0.6)}" height="${peFix(h)}" rx="1" fill="${price.cheap(r.price) ? PE_PRICE.cheap : PE_PRICE.dear}" opacity="${r.i > now ? 0.2 : 0.36}"/>`;
   }
   for (const v of [0, 50, 100]) out += `<line x1="8" x2="324" y1="${ySoc(v)}" y2="${ySoc(v)}" class="grid"/>` + lab(360, ySoc(v) + 4, `${v}%`, "end");
-  const past = peLine(rows, "soc", 0, now, X, ySoc), ahead = peLine(rows, "soc", now, n - 1, X, ySoc);
+  const past = peLine(rows, "soc", 0, now, X, ySoc), ahead = peLine(rows, "soc", Math.max(0, now), n - 1, X, ySoc);
   out += `<path d="${past}${ahead}" class="halo"/>`;
   out += `<path d="${past}" fill="none" stroke="${PE_COLOURS.battery}" stroke-width="3" stroke-linejoin="round"/>`;
   out += `<path d="${ahead}" fill="none" stroke="${PE_COLOURS.battery}" stroke-width="2" stroke-dasharray="4 4"/>`;
@@ -187,7 +189,7 @@ function peClock(rows, now, probe, dial, exportPence, over) {
   const xy = (i, r) => [C + Math.cos(ang(i)) * r, C + Math.sin(ang(i)) * r];
   const pt = (i, r) => xy(i, r).map((v) => v.toFixed(2)).join(" ");
   const seg = (a, b, r1, r2) => `M${pt(a, r2)}A${r2} ${r2} 0 0 1 ${pt(b, r2)}L${pt(b, r1)}A${r1} ${r1} 0 0 0 ${pt(a, r1)}Z`;
-  const at = probe === null ? now : probe, money = dial === "Money", BR = 130, HR = 99, GR = 50;
+  const at = probe === null ? Math.max(0, now) : probe, money = dial === "Money", BR = 130, HR = 99, GR = 50;
   const rSoc = (v) => BR + v * 0.38;
   const price = peCheap(rows);
   const sunLen = (v) => Math.min(5, v || 0) * 5.2;
@@ -220,9 +222,10 @@ function peClock(rows, now, probe, dial, exportPence, over) {
     }
     return d;
   };
-  out += `<path d="${line(0, now)}${line(now, n - 1)}" class="halo"/>`;
+  const from = Math.max(0, now);
+  out += `<path d="${line(0, now)}${line(from, n - 1)}" class="halo"/>`;
   out += `<path d="${line(0, now)}" fill="none" stroke="${PE_COLOURS.battery}" stroke-width="3" stroke-linejoin="round"/>`;
-  out += `<path d="${line(now, n - 1)}" fill="none" stroke="${PE_COLOURS.battery}" stroke-width="2" stroke-dasharray="4 4"/>`;
+  out += `<path d="${line(from, n - 1)}" fill="none" stroke="${PE_COLOURS.battery}" stroke-width="2" stroke-dasharray="4 4"/>`;
   out += `<circle cx="${C}" cy="${C}" r="168" class="ring solid"/>`;
   for (const h of [0, 3, 6, 9, 12, 15, 18, 21]) {
     const [x, y] = xy((h / 24) * n, 177);
@@ -232,7 +235,7 @@ function peClock(rows, now, probe, dial, exportPence, over) {
   if (!over) out += `<line x1="${peFix(x1)}" y1="${peFix(y1)}" x2="${peFix(x2)}" y2="${peFix(y2)}" class="now"/>`;
   const spent = peSpent(rows, at, exportPence), row = rows[at];
   const big = money ? `${spent < -0.005 ? "+" : ""}£${Math.abs(spent).toFixed(2)}` : row.soc === null ? "?" : `${Math.round(row.soc)}%`;
-  const under = money ? (spent < 0 ? "earned" : "spent") : at > now ? "planned" : "battery";
+  const under = money ? (now < 0 ? (spent < 0 ? "to earn" : "to pay") : spent < 0 ? "earned" : "spent") : at > now ? "planned" : "battery";
   out += `<text x="${C}" y="${C - 11}" text-anchor="middle" class="lab">${peHalfHour(at)}</text><text x="${C}" y="${C + 7}" text-anchor="middle" class="big">${big}</text>
     <text x="${C}" y="${C + 19}" text-anchor="middle" class="lab">${under}</text>`;
   const radii = { battery: rSoc(row.soc), price: rSoc(pePrice(row.price)), solar: HR + 2 + sunLen(row.solar), house: HR - 2 - sunLen(row.house), grid: gridEnd(row), car: BR - 2.5 };
@@ -287,7 +290,7 @@ class PowerEngineTodayCard extends (typeof HTMLElement !== "undefined" ? HTMLEle
     this._config = config || {};
     if (!this.shadowRoot) this.attachShadow({ mode: "open" });
     this._probe = null;
-    this._day = null;                                  // an earlier day being looked at (null: today)
+    this._day = null;                                  // another day being looked at (null: today)
     this._dial = "Power";
     let view = null;
     try { view = window.localStorage.getItem(PE_TODAY_KEY); } catch (e) { /* private mode */ }
@@ -324,6 +327,7 @@ class PowerEngineTodayCard extends (typeof HTMLElement !== "undefined" ? HTMLEle
     this._hass = hass;
     const live = hass.states["sensor.pe_state_today"], e = hass.states["sensor.pe_state_export_rate"];
     const other = hass.states["sensor.pe_state_today_day"];
+    if (this._day !== null && live && this._day === live.state) this._day = null;    // tomorrow has become today
     const s = this._day === null ? live : other && other.state === this._day ? other : null;     // null: still on its way
     if (s === this._seen && live === this._seenLive && e === this._seenExport) return;
     this._seen = s;
@@ -332,6 +336,7 @@ class PowerEngineTodayCard extends (typeof HTMLElement !== "undefined" ? HTMLEle
     this._rows = peTodayRows(s && s.attributes);
     this._now = s && s.attributes ? s.attributes.now || 0 : 0;
     this._past = !!(s && s.attributes && s.attributes.past);
+    this._future = !!(s && s.attributes && s.attributes.future);
     this._export = e && e.attributes ? e.attributes.pence : 0;
     this._draw();
   }
@@ -340,7 +345,7 @@ class PowerEngineTodayCard extends (typeof HTMLElement !== "undefined" ? HTMLEle
   async _goto(day) {
     const live = this._hass && this._hass.states["sensor.pe_state_today"];
     const a = (live && live.attributes) || {}, today = live && live.state;
-    const payload = peDayPayload(day, a.earliest, today);
+    const payload = peDayPayload(day, a.earliest, a.latest || today);
     if (!payload) return;
     this._day = day === today ? null : day;
     this._probe = null;
@@ -365,15 +370,15 @@ class PowerEngineTodayCard extends (typeof HTMLElement !== "undefined" ? HTMLEle
     box.hidden = !(admin && a.earliest && today);
     this.shadowRoot.querySelector(".title").textContent = this._day === null || !today ? "Today" : peDayLabel(this._day, today);
     if (box.hidden) return;
-    const day = this._day === null ? today : this._day;
-    const key = `${day}|${a.earliest}|${today}`;
+    const day = this._day === null ? today : this._day, latest = a.latest || today;
+    const key = `${day}|${a.earliest}|${today}|${latest}`;
     if (box.dataset.key === key) return;
     box.dataset.key = key;
     box.innerHTML = `<button class="prev" aria-label="The day before"${peShiftDay(day, -1, a.earliest, today) ? "" : " disabled"}>‹</button>`
-      + `<label class="date"><span>${peDayLabel(day, today, true)}</span><input type="date" min="${a.earliest}" max="${today}" value="${day}"></label>`
-      + `<button class="next" aria-label="The day after"${peShiftDay(day, 1, a.earliest, today) ? "" : " disabled"}>›</button>`
+      + `<label class="date"><span>${peDayLabel(day, today, true)}</span><input type="date" min="${a.earliest}" max="${latest}" value="${day}"></label>`
+      + `<button class="next" aria-label="The day after"${peShiftDay(day, 1, a.earliest, latest) ? "" : " disabled"}>›</button>`
       + (this._day === null ? "" : `<button class="today">Today</button>`);
-    const step = (d) => { const next = peShiftDay(this._day === null ? today : this._day, d, a.earliest, today); if (next) this._goto(next); };
+    const step = (d) => { const next = peShiftDay(this._day === null ? today : this._day, d, a.earliest, latest); if (next) this._goto(next); };
     box.querySelector(".prev").addEventListener("click", () => step(-1));
     box.querySelector(".next").addEventListener("click", () => step(1));
     box.querySelector("input").addEventListener("change", (ev) => { if (ev.target.value) this._goto(ev.target.value); });
@@ -392,14 +397,15 @@ class PowerEngineTodayCard extends (typeof HTMLElement !== "undefined" ? HTMLEle
       chart.innerHTML = `<div class="note">${this._day === null ? "Nothing to show yet." : this._failed ? "That day didn't load. Try the arrows again." : "Loading that day…"}</div>`;
       return;
     }
-    const past = this._day !== null && this._past;
-    const now = Math.min(this._now, rows.length - 1), at = this._probe === null ? now : Math.min(this._probe, rows.length - 1);
+    const past = this._day !== null && this._past, future = this._day !== null && this._future;
+    const now = future ? -1 : Math.min(this._now, rows.length - 1);
+    const at = this._probe === null ? Math.max(0, now) : Math.min(this._probe, rows.length - 1);
     if (this._view === "Clock") {
       chart.innerHTML = `<div class="mini"><span class="seg">${["Power", "Money"].map((d) => `<button data-dial="${d}" aria-pressed="${d === this._dial}">${d}</button>`).join("")}</span></div>`
-        + peClock(rows, now, this._probe === null ? null : at, this._dial, this._export, past)
+        + peClock(rows, now, this._probe === null ? null : at, this._dial, this._export, past || future)
         + `<div class="note">Outer ring: battery, price behind (1p = 1%) · middle: sun out, home in · inner: ${this._dial === "Money" ? "paid out, earned in" : "bought out, sold in"}</div>`;
       chart.querySelectorAll("[data-dial]").forEach((b) => b.addEventListener("click", () => { this._dial = b.dataset.dial; this._draw(); }));
-    } else chart.innerHTML = peTimeline(rows, now, this._probe === null ? null : at, past);
+    } else chart.innerHTML = peTimeline(rows, now, this._probe === null ? null : at, past || future);
     const key = (c, l) => `<span><i style="background:${c}"></i>${l}</span>`;
     const acts = [...new Set(rows.map((x) => x.act).filter((a) => PE_ACTS[a]))];
     keys.innerHTML = key(PE_COLOURS.battery, "Battery") + key(`${PE_PRICE.cheap}66`, "Cheap price") + key(`${PE_PRICE.dear}66`, "Dear price") + key(PE_COLOURS.solar, "Sun") + key(PE_COLOURS.home, "Home") + key(PE_COLOURS.bought, "Bought") + key(PE_COLOURS.sold, "Sold")
