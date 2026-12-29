@@ -377,7 +377,7 @@ function pills(list){
   return `<g class="tap" data-go="${o.go}" opacity="${(o.a??1).toFixed(2)}" style="pointer-events:auto"><path d="M${x} ${up?y-18:y+18}L${o.ax} ${o.ay}" stroke="#fff" stroke-width="1" opacity=".7" style="pointer-events:none"/><circle cx="${o.ax}" cy="${o.ay}" r="2.6" fill="${o.c}" stroke="#fff"/>
    <rect x="${x-w/2}" y="${y-18}" width="${w}" height="36" rx="11" fill="#0e1424" opacity=".8"/><rect x="${x-w/2}" y="${y-8}" width="3" height="16" rx="1.5" fill="${o.c}"/>
    <text x="${x}" y="${y-1}" text-anchor="middle" style="fill:#fff;font-size:14px;font-weight:700">${o.val}</text>
-   <text x="${x}" y="${y+12}" text-anchor="middle" style="fill:#c9d2e6;font-size:10px">${o.sub}</text></g>`; }).join("");
+   <text x="${x}" y="${y+12}" text-anchor="middle" style="fill:#c9d2e6;font-size:11.5px">${o.sub}</text></g>`; }).join("");
 }
 
 function drawLabels(dt){
