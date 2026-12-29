@@ -20,7 +20,7 @@ test("status: a problem only when Stopped or Blocked, and the newest decision is
     [ids.status]: st("Active", { reason: "Running" }),
     [ids.activity]: st("x", { entries: [{ time: "2026-12-13T11:00", text: "newer" }, { time: "2026-12-13T10:00", text: "older" }] }),
   };
-  assert.deepEqual(h.peNowStatus(states), { word: "Active", reason: "", problem: false, tone: "good", doing: "newer" });
+  assert.deepEqual(h.peNowStatus(states), { word: "Active", free: "", reason: "", problem: false, tone: "good", doing: "newer" });
   for (const [word, problem] of [["Passive", false], ["Paused", false], ["Stopped", true], ["Blocked", true], ["Not set up yet", false]]) {
     assert.equal(h.peNowStatus({ [ids.status]: st(word, { reason: "why" }) }).problem, problem, word);
   }
@@ -28,6 +28,8 @@ test("status: a problem only when Stopped or Blocked, and the newest decision is
   assert.deepEqual(["Passive", "Stopped"].map(doing), ["Would be: newer", ""]);
   assert.equal(h.peNowStatus({}).word, "Not running");
   assert.equal(h.peNowStatus({}).problem, true);
+  const free = { ...states, [ids.importRate]: st("0", { free: true, until: "06:00" }) };
+  assert.equal(h.peNowStatus(free).free, "Free power until 06:00");
 });
 
 test("price line", () => {

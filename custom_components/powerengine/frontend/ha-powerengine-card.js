@@ -11241,7 +11241,10 @@ function peNowStatus(states) {
   // what it last decided: not shown as fact when it has stopped, and only as what it would do when it is not in control
   let doing = last && tone !== "bad" ? String(last.text) : "";
   if (doing && tone === "warn") doing = `Would be: ${doing}`;
-  return { word, reason: word === "Active" ? "" : reason, problem: tone === "bad", tone, doing };
+  // free power is said up here too: it is easy to miss under the picture
+  const imp = (states && states[PE_NOW_IDS.importRate] && states[PE_NOW_IDS.importRate].attributes) || {};
+  const free = imp.free && tone !== "bad" ? `Free power${imp.until ? ` until ${imp.until}` : ""}` : "";
+  return { word, free, reason: word === "Active" ? "" : reason, problem: tone === "bad", tone, doing };
 }
 
 /** "Import 7p until 07:00 (then 30p) · Export 15p", or the free-power line during a session; "" when no price is
@@ -11443,7 +11446,7 @@ class PowerEngineNowCard extends (typeof HTMLElement !== "undefined" ? HTMLEleme
     if (!this._hass || !this.shadowRoot || !this._config) return;
     const states = this._hass.states, root = this.shadowRoot, status = peNowStatus(states);
     root.querySelector(".state").className = `state ${status.tone}`;
-    root.querySelector(".state span").textContent = status.word;
+    root.querySelector(".state span").textContent = status.free ? `${status.word} · ${status.free}` : status.word;
     root.querySelector(".doing").textContent = status.doing;
     root.querySelector(".why").textContent = status.reason;
     root.querySelector(".price").textContent = pePriceLine(states);

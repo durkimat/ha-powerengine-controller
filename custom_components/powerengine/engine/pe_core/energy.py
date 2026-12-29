@@ -119,14 +119,17 @@ class HalfHour:
         self.noted = True
         self.acting = action
 
-    def add(self, r: Readings, dt_s: float) -> None:
+    def add(self, r: Readings, dt_s: float, tail: bool = False) -> None:
+        """`tail`: `r` was read after this half-hour ended and only closes its last seconds: its energy counts
+        here, but its prices and free power belong to the next one."""
         if self.soc_start is None:
             self.soc_start = r.battery_soc
         if r.battery_soc is not None:
             self.soc_end = r.battery_soc
-        self.free = self.free or r.free_active
-        self.import_rate = r.import_rate if r.import_rate is not None else self.import_rate
-        self.export_rate = r.export_rate if r.export_rate is not None else self.export_rate
+        if not tail:
+            self.free = self.free or r.free_active
+            self.import_rate = r.import_rate if r.import_rate is not None else self.import_rate
+            self.export_rate = r.export_rate if r.export_rate is not None else self.export_rate
         if r.standing_charge is not None:
             self.standing = r.standing_charge
         if dt_s <= 0:
@@ -197,7 +200,7 @@ class Recorder:
             if self.last is not None and self.last < boundary:
                 gap = (boundary - self.last).total_seconds()
                 if gap <= MAX_GAP_S:
-                    self.current.add(r, gap)
+                    self.current.add(r, gap, tail=True)
                 self.last = boundary
             done, self.current = self.current, None
         if self.current is None:
