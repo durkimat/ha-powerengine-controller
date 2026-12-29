@@ -2,6 +2,15 @@
 
 Every release lists **Behaviour changes** (anything that changes what PowerEngine does to your system) first.
 
+## 0.9.287 (beta)
+
+### Behaviour changes
+
+- Buttons, day arrows, tick boxes and input boxes are bigger.
+- Small text in charts and tables is larger on phones.
+- Chart columns can be selected with a keyboard.
+- No change to planning or control.
+
 ## 0.9.286 (beta)
 
 ### Behaviour changes
