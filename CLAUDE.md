@@ -37,6 +37,7 @@ owner approves each run on GitHub. It can't run `tools/release.sh` itself (it ne
 - `docs/INVERTERS.md`: how to add an inverter as a definition file (`pe_core/adapters/devices/<name>.yaml`).
 - `docs/logic/`: the plan and decision logic as flowcharts and tables (inputs, rules planner, optimiser, priorities, control, settings,
   decision log, review findings). Start at `docs/logic/README.md`. A PR that changes planning or `decide` updates the matching page.
+- `docs/UI-GUIDELINES.md`: rules for anything on screen. Read it before changing a card or the dashboard, and check the change against it.
 - `docs/INSTALL.md`: the install guide. Keep it current: any release that changes setup updates it in the same PR.
 - The one-button update and the watchdog are the integration's (0.9.218): `powerengine.update` (`updater.py`) and
   `watchdog.py`, which holds the failsafe the engine hands it as data (`pe_core/failsafe.py`, protocol request
