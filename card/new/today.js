@@ -126,7 +126,7 @@ function peCallouts(items, box) {
   const ys = peSpread(items.map((t) => t.y + (level ? 16 : 0)), 15, box.top, box.bottom);
   let lines = "", tags = "";
   items.forEach((t, k) => {
-    const w = t.text.length * 5.3 + 10, ty = ys[k];
+    const w = t.text.length * 6.1 + 10, ty = ys[k];
     const fitsLeft = t.x - 10 - w >= box.left, fitsRight = t.x + 10 + w <= box.right;
     const left = box.centre !== undefined && t.x < box.centre - 2 ? fitsLeft : !fitsRight && fitsLeft, bx = left ? t.x - 10 - w : t.x + 10;
     lines += `<line x1="${peFix(t.x)}" y1="${peFix(t.y)}" x2="${peFix(left ? bx + w : bx)}" y2="${peFix(ty)}" stroke="${t.colour}"/><circle cx="${peFix(t.x)}" cy="${peFix(t.y)}" r="3" fill="${t.colour}" class="dot"/>`;
@@ -177,7 +177,7 @@ function peTimeline(rows, now, probe, over) {
   const ys = { battery: ySoc(r.soc), price: ySoc(pePrice(r.price)), solar: yP(r.solar), house: yP(r.house), grid: yP(r.grid), car: yP(r.car) };
   out += peCallouts(peReadings(r, at, now, price.cheap, false, 0).map((t) => ({ ...t, x: X(at), y: ys[t.key] })), { left: 2, right: 358, top: 25, bottom: 250 });
   const act = PE_ACTS[r.act];
-  const when = `${peHalfHour(at)}${at > now ? " · planned" : ""}${act ? ` · ${act[0]}` : ""}`, tw = when.length * 5.5 + 14;
+  const when = `${peHalfHour(at)}${at > now ? " · planned" : ""}${act ? ` · ${act[0]}` : ""}`, tw = when.length * 6.3 + 14;
   const tx = Math.max(2, Math.min(358 - tw, X(at) - tw / 2));
   out += `<rect x="${peFix(tx)}" y="2" width="${peFix(tw)}" height="16" rx="5" class="when"/><text x="${peFix(tx + tw / 2)}" y="13.5" text-anchor="middle" class="whent">${when}</text>`;
   return `<svg class="tl" viewBox="0 0 360 283" style="touch-action:pan-y">${out}</svg>`;
@@ -252,18 +252,18 @@ const PE_TODAY_CSS = `
   .top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
   .top b { font-size: 16px; font-weight: 600; }
   .seg { display: inline-flex; border: 1px solid var(--divider-color); border-radius: 999px; overflow: hidden; }
-  .seg button { border: 0; background: none; color: var(--secondary-text-color); font: inherit; font-size: 13px; padding: 7px 14px; cursor: pointer; }
+  .seg button { border: 0; background: none; color: var(--secondary-text-color); font: inherit; font-size: 13px; min-height: 40px; padding: 7px 14px; cursor: pointer; }
   .seg button[aria-pressed="true"] { background: var(--primary-color); color: var(--text-primary-color, #fff); }
   .keys i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; }
-  .val { font-size: 10px; font-weight: 600; fill: var(--primary-text-color); }
+  .val { font-size: 11.5px; font-weight: 600; fill: var(--primary-text-color); }
   .tag { fill: var(--card-background-color, #fff); fill-opacity: .94; }
   .dot { stroke: var(--card-background-color, #fff); }
   .when { fill: var(--primary-text-color); }
-  .whent { font-size: 10px; font-weight: 600; fill: var(--card-background-color, #fff); }
+  .whent { font-size: 11.5px; font-weight: 600; fill: var(--card-background-color, #fff); }
   .halo { fill: none; stroke: var(--card-background-color, #fff); stroke-width: 5; stroke-opacity: .7; stroke-linejoin: round; }
   svg { width: 100%; height: auto; display: block; margin: 0 auto; }
   svg.ck { max-width: max(360px, calc(100vh - 200px)); }
-  .lab { font-size: 10px; fill: var(--secondary-text-color); }
+  .lab { font-size: 11.5px; fill: var(--secondary-text-color); }
   .big { font-size: 19px; font-weight: 700; fill: var(--primary-text-color); }
   .grid { stroke: var(--divider-color); }
   .ring { fill: none; stroke: var(--divider-color); stroke-dasharray: 2 4; }
@@ -277,11 +277,11 @@ const PE_TODAY_CSS = `
   .note { text-align: center; font-size: 11px; color: var(--secondary-text-color); margin-top: 4px; }
   .mini { display: flex; justify-content: center; margin-bottom: 4px; }
   .days { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 2px 0 6px; }
-  .days button { background: none; border: 1px solid var(--divider-color); color: var(--primary-text-color); border-radius: 16px;
-    min-width: 36px; height: 32px; font: inherit; cursor: pointer; }
+  .days button { background: none; border: 1px solid var(--divider-color); color: var(--primary-text-color); border-radius: 22px;
+    min-width: 44px; height: 44px; font: inherit; cursor: pointer; }
   .days button:disabled { opacity: .35; cursor: default; }
   .days .date { position: relative; width: 130px; text-align: center; font-weight: 600; border: 1px solid var(--divider-color);
-    border-radius: 16px; height: 32px; line-height: 32px; cursor: pointer; padding: 0 10px; }
+    border-radius: 22px; height: 44px; line-height: 42px; cursor: pointer; padding: 0 10px; }
   .days .date input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
   .days .today { padding: 0 12px; }
 `;

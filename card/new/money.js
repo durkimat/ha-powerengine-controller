@@ -155,7 +155,7 @@ const PE_MONEY_CSS = `
   }
   ha-card { padding: 12px; display: block; }
   .chips { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
-  .chips button { border: 1px solid var(--divider-color); border-radius: 999px; background: var(--ha-card-background, var(--card-background-color)); color: var(--primary-text-color); font: inherit; font-size: 13px; padding: 8px 12px; cursor: pointer; }
+  .chips button { border: 1px solid var(--divider-color); border-radius: 999px; background: var(--ha-card-background, var(--card-background-color)); color: var(--primary-text-color); font: inherit; font-size: 13px; min-height: 44px; padding: 8px 12px; cursor: pointer; }
   .chips button[aria-pressed="true"] { background: var(--primary-color); border-color: var(--primary-color); color: var(--text-primary-color, #fff); }
   h4 { margin: 0 0 8px; font-size: 14px; font-weight: 600; display: flex; justify-content: space-between; gap: 8px; }
   .big { font-size: 34px; font-weight: 700; line-height: 1.1; }
@@ -187,15 +187,15 @@ const PE_MONEY_CSS = `
   .cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; text-align: center; }
   .cal span { font-size: 11px; color: var(--secondary-text-color); }
   .cal button { border: 2px solid transparent; border-radius: 8px; background: none; color: var(--primary-text-color); font: inherit; font-size: 12px; padding: 4px 0; min-height: 40px; cursor: pointer; }
-  .cal button small { display: block; font-size: 9.5px; opacity: .8; }
+  .cal button small { display: block; font-size: 11px; opacity: .8; }
   .cal button:disabled { opacity: .3; cursor: default; }
   .cal button.sel { border-color: var(--primary-color); }
   svg { width: 100%; height: auto; display: block; max-width: 560px; margin: 0 auto; }
-  .lab { font-size: 10px; fill: var(--secondary-text-color); }
-  .val { font-size: 12px; font-weight: 600; fill: var(--primary-text-color); }
+  .lab { font-size: 13px; fill: var(--secondary-text-color); }
+  .val { font-size: 13.5px; font-weight: 600; fill: var(--primary-text-color); }
   .halo { paint-order: stroke; stroke: var(--ha-card-background, var(--card-background-color, #fff)); stroke-width: 3px; }
   .axis { stroke: var(--divider-color); }
-  .link { border: 0; background: none; color: var(--primary-color); font: inherit; font-size: 12.5px; cursor: pointer; padding: 4px 0; }
+  .link { border: 0; background: none; color: var(--primary-color); font: inherit; font-size: 12.5px; cursor: pointer; padding: 4px 0; min-height: 44px; }
 `;
 
 class PowerEngineMoneyCard extends (typeof HTMLElement !== "undefined" ? HTMLElement : class {}) {

@@ -1106,7 +1106,7 @@ class PowerEngineConfigCard extends (typeof HTMLElement !== "undefined" ? HTMLEl
             n.rules = routesFromCells(next, names(), kinds.map((x) => x.kind));
             this._refresh(); } });
           cb.checked = cells.has(`${k.kind}|${name}`);
-          row.append(el("td", {}, cb));
+          row.append(el("td", {}, el("label", { class: "tick" }, cb)));
         });
         body.append(row);
       });
@@ -1173,10 +1173,10 @@ class PowerEngineConfigCard extends (typeof HTMLElement !== "undefined" ? HTMLEl
       table.matrix td:first-child, table.matrix thead th:first-child { text-align: left; }
       table.matrix thead th { max-width: 84px; overflow-wrap: break-word; font-size: .9em; }
       table.matrix td:first-child { max-width: 150px; }
-      table.matrix tr.group th { text-align: left; font-size: .8em; text-transform: uppercase; letter-spacing: .04em; color: var(--secondary-text-color); padding-top: 10px; }
+      table.matrix tr.group th { text-align: left; font-size: max(11px, .8em); text-transform: uppercase; letter-spacing: .04em; color: var(--secondary-text-color); padding-top: 10px; }
       .head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
       .label { font-weight: 500; }
-      .badge { font-size: .75em; padding: 1px 6px; border-radius: 8px; background: var(--secondary-background-color); color: var(--secondary-text-color); }
+      .badge { font-size: max(11px, .75em); padding: 1px 6px; border-radius: 8px; background: var(--secondary-background-color); color: var(--secondary-text-color); }
       .badge.req { background: var(--primary-color); color: var(--text-primary-color, #fff); }
       .desc { color: var(--secondary-text-color); font-size: .9em; margin: 2px 0 6px; }
       .ctl { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
@@ -1194,10 +1194,15 @@ class PowerEngineConfigCard extends (typeof HTMLElement !== "undefined" ? HTMLEl
       button { padding: 8px 14px; border-radius: 6px; border: 1px solid var(--divider-color); background: var(--secondary-background-color); color: var(--primary-text-color); cursor: pointer; }
       button.primary { background: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); border: none; }
       button:disabled { opacity: .5; cursor: default; }
-      .muted { color: var(--secondary-text-color); font-size: .85em; }
+      .muted { color: var(--secondary-text-color); font-size: max(11px, .85em); }
       .suggest { font-size: .85em; color: var(--secondary-text-color); margin-top: 4px; }
       .tools { display: flex; gap: 12px; justify-content: flex-end; margin-bottom: 4px; }
-      button.link { background: none; border: none; padding: 2px 0; color: var(--primary-color); cursor: pointer; font-size: .9em; }
+      button.link { background: none; border: none; padding: 2px 0; min-height: 32px; color: var(--primary-color); cursor: pointer; font-size: .9em; }
+      .tools button.link { min-height: 44px; padding: 2px 6px; }
+      label.head { align-items: center; min-height: 32px; cursor: pointer; }
+      input[type=text], input[type=number], input[type=time], select { min-height: 40px; }
+      .ctl label { display: inline-flex; align-items: center; min-height: 32px; gap: 4px; cursor: pointer; }
+      label.tick { display: inline-flex; min-width: 32px; min-height: 32px; align-items: center; justify-content: center; cursor: pointer; }
       details.section { border: 1px solid var(--divider-color); border-radius: 8px; margin: 8px 0; }
       details.section > summary { cursor: pointer; padding: 10px 12px; display: flex; gap: 8px; align-items: baseline; list-style: none; }
       details.section > summary::-webkit-details-marker { display: none; }
@@ -1212,11 +1217,11 @@ class PowerEngineConfigCard extends (typeof HTMLElement !== "undefined" ? HTMLEl
       .toolbar { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 8px; }
       input.search { width: 100%; box-sizing: border-box; padding: 8px 10px; border-radius: 18px; }
       .chips { display: flex; gap: 6px; flex-wrap: wrap; }
-      .chip { padding: 3px 10px; border-radius: 14px; font-size: .85em; }
+      .chip { padding: 3px 10px; min-height: 32px; border-radius: 16px; font-size: .85em; }
       .chip.on { background: var(--primary-color); color: var(--text-primary-color, #fff); border-color: transparent; }
       .toolrow { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
       .toolrow .tools { margin: 0; }
-      button.summary { background: none; border: none; padding: 2px 0; font-weight: 500; text-align: left; }
+      button.summary { background: none; border: none; padding: 2px 0; min-height: 32px; font-weight: 500; text-align: left; }
       button.summary.good { color: var(--success-color, #43a047); cursor: default; }
       button.summary.bad { color: var(--error-color, #db4437); }
       .nomatch { padding: 8px 0; }
@@ -2246,7 +2251,7 @@ class PowerEngineToggleCard extends (typeof HTMLElement !== "undefined" ? HTMLEl
           ha-card .title { font-size: 16px; font-weight: 600; }
           ha-icon { --mdc-icon-size: 18px; }
           .tools { display: inline-flex; gap: 14px; font-size: .85em; margin-right: auto; }
-          .tools button { font: inherit; background: none; border: 0; padding: 0; cursor: pointer; color: var(--primary-color); }
+          .tools button { font: inherit; background: none; border: 0; padding: 0 2px; min-height: 44px; cursor: pointer; color: var(--primary-color); }
           .sw { position: relative; width: 30px; height: 16px; border-radius: 8px; background: var(--disabled-color, #bdbdbd);
                 transition: background .15s; flex: none; }
           .sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%;
@@ -2495,6 +2500,8 @@ class PowerEngineTestCard extends (typeof HTMLElement !== "undefined" ? HTMLElem
           ol { margin: 4px 0 8px; padding-left: 1.3em; }
           .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
           select, input { font: inherit; padding: 4px 6px; max-width: 100%; }
+          select, input[type=number] { min-height: 40px; }
+          label { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; }
           input[type=number] { width: 6em; }
           button { font: inherit; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--divider-color);
                    background: var(--primary-color); color: var(--text-primary-color, #fff); cursor: pointer; }
@@ -4034,6 +4041,10 @@ function shownValue(row) {
   return row.kind === "total" && /^You were paid/.test(row.label) ? -row.value : row.value;
 }
 
+function waterfallBreak(label) {
+  return escHtml(label).replace("PowerEngine", "Power<wbr>Engine");
+}
+
 function waterfallShortLabel(label) {
   // A label that fits a narrow column on a phone ("You paid (after <event> payments)" -> "You paid").
   const l = String(label || "");
@@ -4159,7 +4170,7 @@ class PowerEngineWaterfallCard extends (typeof HTMLElement !== "undefined" ? HTM
         </div>`;
     }).join("");
     const labels = rows.map((r) =>
-      `<div class="lbl" data-i="${rows.indexOf(r)}"><span class="full">${escHtml(r.label)}</span><span class="short">${escHtml(waterfallShortLabel(r.label))}</span></div>`).join("");
+      `<div class="lbl" data-i="${rows.indexOf(r)}"><span class="full">${waterfallBreak(r.label)}</span><span class="short">${waterfallBreak(waterfallShortLabel(r.label))}</span></div>`).join("");
     const n = rows.length;
 
     this.shadowRoot.innerHTML = `
@@ -4199,9 +4210,9 @@ class PowerEngineWaterfallCard extends (typeof HTMLElement !== "undefined" ? HTM
       const hi = pct(Math.max(r.from, r.to), scale);
       const conn = i > 0 ? `<div class="conn" style="bottom:${pct(rows[i - 1].to, scale)}%"></div>` : "";
       const shown = shownValue(r);
-      return `<div class="col${this._sel === i ? " sel" : ""}" data-i="${i}" title="${escHtml(r.label)}: ${this._gbp(shown)}">${conn}<div class="bar ${cls}" style="bottom:${lo}%; height:${Math.max(0.8, hi - lo)}%"></div><div class="v" style="bottom:${hi}%"><span class="full">${this._gbp(shown)}</span><span class="short">${compactGbp(shown)}</span></div></div>`;
+      return `<div class="col${this._sel === i ? " sel" : ""}" data-i="${i}" tabindex="0" role="button" aria-label="${escHtml(r.label)}: ${this._gbp(shown)}" title="${escHtml(r.label)}: ${this._gbp(shown)}">${conn}<div class="bar ${cls}" style="bottom:${lo}%; height:${Math.max(0.8, hi - lo)}%"></div><div class="v" style="bottom:${hi}%"><span class="full">${this._gbp(shown)}</span><span class="short">${compactGbp(shown)}</span></div></div>`;
     }).join("");
-    const labels = rows.map((r, i) => `<div class="lbl" data-i="${i}"><span class="full">${escHtml(r.label)}</span><span class="short">${escHtml(waterfallShortLabel(r.label))}</span></div>`).join("");
+    const labels = rows.map((r, i) => `<div class="lbl" data-i="${i}"><span class="full">${waterfallBreak(r.label)}</span><span class="short">${waterfallBreak(waterfallShortLabel(r.label))}</span></div>`).join("");
     const n = rows.length;
     const today = range.rows.some((d) => !d.done) ? " (today so far, with the whole day's standing charge)" : "";
     this.shadowRoot.innerHTML = `
@@ -4233,13 +4244,20 @@ class PowerEngineWaterfallCard extends (typeof HTMLElement !== "undefined" ? HTM
         this._sel = this._sel === i ? null : i;       // tap again to clear
         this._render();
       }));
+    this.shadowRoot.querySelectorAll(".col").forEach((c) => c.addEventListener("keydown", (ev) => {
+      if (ev.key !== "Enter" && ev.key !== " ") return;
+      ev.preventDefault();
+      const i = c.dataset.i;
+      c.click();
+      this.shadowRoot.querySelector(`.col[data-i="${i}"]`)?.focus();   // the redraw replaced the column
+    }));
   }
 
   _css() {
     return `
       ha-card.wf { display: block; padding: 12px 16px; container-type: inline-size; }
       .top { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
-      button { font: inherit; font-size: 0.85em; padding: 3px 10px; border-radius: 6px; cursor: pointer;
+      button { font: inherit; font-size: 0.85em; min-height: 44px; padding: 3px 10px; border-radius: 6px; cursor: pointer;
                border: 1px solid var(--divider-color); background: none; color: var(--primary-text-color); }
       button.on { background: var(--primary-color); color: var(--text-primary-color, #fff); }
       .range { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; font-size: 0.85em; }
@@ -4255,13 +4273,13 @@ class PowerEngineWaterfallCard extends (typeof HTMLElement !== "undefined" ? HTM
       .conn { position: absolute; left: calc(-15% - 6px); width: calc(30% + 6px); height: 0;
               border-top: 1px dashed var(--secondary-text-color); opacity: .6; }
       .v { position: absolute; left: -3px; right: -3px; margin-bottom: 2px; text-align: center; white-space: nowrap;
-           font-size: 0.75em; font-variant-numeric: tabular-nums; color: var(--primary-text-color); }
+           font-size: max(11px, 0.75em); font-variant-numeric: tabular-nums; color: var(--primary-text-color); }
       .bar.neutral { background: var(--secondary-text-color); opacity: .55; }
       .bar.final { background: var(--primary-text-color); opacity: .8; }
       .bar.good { background: var(--success-color, #43a047); }
       .bar.bad { background: var(--warning-color, #fb8c00); }
       .labels { display: grid; column-gap: 6px; margin-top: 6px; }
-      .lbl { text-align: center; font-size: 0.75em; line-height: 1.2; color: var(--secondary-text-color);
+      .lbl { text-align: center; font-size: max(11px, 0.75em); line-height: 1.2; color: var(--secondary-text-color);
              overflow-wrap: anywhere; }
       .short { display: none; }
       .none { color: var(--secondary-text-color); font-size: 0.9em; }
@@ -4271,7 +4289,7 @@ class PowerEngineWaterfallCard extends (typeof HTMLElement !== "undefined" ? HTM
         .short { display: inline; }
         .plot, .labels { column-gap: 3px; }
         .conn { left: calc(-15% - 3px); width: calc(30% + 3px); }
-        .v, .lbl { font-size: 0.68em; }
+        .v, .lbl { font-size: 11px; }
       }
     `;
   }
@@ -4356,7 +4374,7 @@ class PowerEngineCostsPeriodCard extends (typeof HTMLElement !== "undefined" ? H
       <style>
         :host { display: block; }
         .top { display: grid; grid-template-columns: repeat(auto-fit, minmax(5.5em, 1fr)); gap: 6px; margin-bottom: 8px; }
-        button { font: inherit; font-size: 0.9em; padding: 4px 6px; white-space: nowrap; border-radius: 6px; cursor: pointer;
+        button { font: inherit; font-size: 0.9em; min-height: 44px; padding: 4px 6px; white-space: nowrap; border-radius: 6px; cursor: pointer;
                  border: 1px solid var(--divider-color); background: none; color: var(--primary-text-color); }
         button.on { background: var(--primary-color); color: var(--text-primary-color, #fff); }
         .range { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; font-size: 0.9em; }
@@ -4418,7 +4436,7 @@ class PowerEngineCostsDaysCard extends (typeof HTMLElement !== "undefined" ? HTM
         const hi = pct(Math.max(0, b.value), scale);
         return `<div class="b" style="left:${k * 20}%; bottom:${lo}%; height:${Math.max(0.6, hi - lo)}%; background:${COSTS_BAR_COLOURS[b.key]}" title="${escHtml(g.label)}, ${escHtml(b.label)}: ${gbp(b.value)}"></div>`;
       }).join("");
-      return `<div class="g${sel === g.key ? " sel" : ""}" data-day="${g.key}">${inner}</div>`;
+      return `<div class="g${sel === g.key ? " sel" : ""}" data-day="${g.key}" tabindex="0" role="button" aria-label="${escHtml(g.short)}">${inner}</div>`;
     };
     const picked = groups.findIndex((g) => g.key === sel);
     const word = mode === "day" ? "day" : mode;
@@ -4471,7 +4489,7 @@ class PowerEngineCostsDaysCard extends (typeof HTMLElement !== "undefined" ? HTM
         .scroll { overflow-x: auto; }
         .plot { position: relative; height: 200px; display: flex; gap: ${m > 14 ? 3 : 8}px; min-width: ${Math.max(0, m * (m > 14 ? 26 : 44))}px; margin-top: 8px; }
         .by { display: flex; gap: 6px; margin: 0 0 8px; }
-        .by button { font: inherit; font-size: 0.8em; padding: 3px 10px; border-radius: 12px; cursor: pointer; border: 1px solid var(--divider-color); background: none; color: var(--primary-text-color); }
+        .by button { font: inherit; font-size: max(11px, 0.8em); min-height: 36px; padding: 3px 12px; border-radius: 18px; cursor: pointer; border: 1px solid var(--divider-color); background: none; color: var(--primary-text-color); }
         .by button.on { background: var(--primary-color); color: var(--text-primary-color, #fff); }
         tr.grp { cursor: pointer; }
         tr.sub th { padding-left: 24px; font-weight: 400; }
@@ -4482,16 +4500,16 @@ class PowerEngineCostsDaysCard extends (typeof HTMLElement !== "undefined" ? HTM
         .g.sel { outline: 2px solid var(--primary-color); outline-offset: 1px; }
         .b { position: absolute; width: 18%; border-radius: 2px 2px 0 0; }
         .zero { position: absolute; left: 0; right: 0; height: 0; border-top: 1px solid var(--divider-color); bottom: ${zero}%; }
-        .days { display: flex; gap: ${m > 14 ? 3 : 8}px; min-width: ${Math.max(0, m * (m > 14 ? 26 : 44))}px; font-size: 0.7em; color: var(--secondary-text-color); margin-top: 4px; }
+        .days { display: flex; gap: ${m > 14 ? 3 : 8}px; min-width: ${Math.max(0, m * (m > 14 ? 26 : 44))}px; font-size: max(11px, 0.7em); color: var(--secondary-text-color); margin-top: 4px; }
         .days span { flex: 1; text-align: center; overflow: hidden; }
-        label.split { display: inline-flex; align-items: center; gap: 6px; font-size: 0.85em; margin: 10px 0 4px; cursor: pointer; }
+        label.split { display: inline-flex; align-items: center; min-height: 32px; gap: 6px; font-size: 0.85em; margin: 10px 0 4px; cursor: pointer; }
         table { border-collapse: collapse; width: 100%; font-size: 0.85em; }
         th, td { padding: 5px 8px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--divider-color); }
         th:first-child { text-align: left; font-weight: 500; }
-        thead th { font-size: 0.8em; font-weight: 500; color: var(--secondary-text-color); white-space: normal; vertical-align: bottom; }
+        thead th { font-size: max(11px, 0.8em); font-weight: 500; color: var(--secondary-text-color); white-space: normal; vertical-align: bottom; }
         tr.tot th, tr.tot td { border-top: 2px solid var(--divider-color); font-weight: 600; }
-        .small { color: var(--secondary-text-color); font-size: 0.8em; margin: 6px 0; }
-        @media (max-width: 520px) { th, td { padding: 5px 4px; } table { font-size: 0.78em; } }
+        .small { color: var(--secondary-text-color); font-size: max(11px, 0.8em); margin: 6px 0; }
+        @media (max-width: 520px) { th, td { padding: 5px 4px; } table { font-size: max(11px, 0.78em); } }
       </style>
       ${by}<div class="legend">${legend}</div>
       <div class="info">${info}</div>
@@ -4516,6 +4534,13 @@ class PowerEngineCostsDaysCard extends (typeof HTMLElement !== "undefined" ? HTM
     this.shadowRoot.querySelectorAll(".g").forEach((g) => g.addEventListener("click", () => {
       this._selDay = this._selDay === g.dataset.day ? null : g.dataset.day;
       this._render();
+    }));
+    this.shadowRoot.querySelectorAll(".g").forEach((g) => g.addEventListener("keydown", (ev) => {
+      if (ev.key !== "Enter" && ev.key !== " ") return;
+      ev.preventDefault();
+      const day = g.dataset.day;
+      g.click();
+      this.shadowRoot.querySelector(`.g[data-day="${day}"]`)?.focus();
     }));
   }
 
@@ -4662,7 +4687,7 @@ class PowerEngineSectionTools extends (typeof HTMLElement !== "undefined" ? HTML
       <style>
         :host { display: block; }
         .tools { display: flex; gap: 14px; justify-content: flex-end; font-size: 0.85em; }
-        button { font: inherit; background: none; border: 0; padding: 0; cursor: pointer; color: var(--primary-color); }
+        button { font: inherit; background: none; border: 0; padding: 0 4px; min-height: 44px; cursor: pointer; color: var(--primary-color); }
       </style>
       <div class="tools"><button data-open="1">Expand all</button><button data-open="0">Collapse all</button></div>`;
     this.shadowRoot.querySelectorAll("button").forEach((b) => b.addEventListener("click", () =>
@@ -5119,6 +5144,7 @@ class PowerEngineSimCard extends (typeof HTMLElement !== "undefined" ? HTMLEleme
                  background: var(--primary-color); color: var(--text-primary-color, #fff); cursor: pointer; margin-top: 10px; }
         button:disabled { opacity: .5; cursor: default; }
         .msg { margin-left: 8px; }
+        label { display: flex; align-items: center; gap: 6px; min-height: 32px; }
         .ok { color: var(--success-color, #43a047); } .bad { color: var(--error-color, #db4437); }
       </style>
       <ha-card>
@@ -6843,7 +6869,8 @@ class PowerEngineHistoryDateCard extends (typeof HTMLElement !== "undefined" ? H
           input, button { font: inherit; color: var(--primary-text-color); background: var(--card-background-color);
                           border: 1px solid var(--divider-color); border-radius: 6px; }
           input { padding: 6px 8px; }
-          button { min-width: 40px; padding: 6px 10px; font-size: 1.2em; line-height: 1; cursor: pointer; }
+          button { min-width: 44px; min-height: 44px; padding: 6px 10px; font-size: 1.2em; line-height: 1; cursor: pointer; }
+          input { min-height: 44px; }
           button:disabled, input:disabled { opacity: .45; cursor: default; }
           .note { color: var(--secondary-text-color); font-size: .9em; }
         </style>
@@ -7665,7 +7692,7 @@ const V2_CSS = `
   .head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
   .title { font-size: 16px; font-weight: 500; }
   .key { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 12px; color: var(--secondary-text-color); flex: 1 1 auto; justify-content: flex-end; }
-  .key label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; white-space: nowrap; }
+  .key label { display: inline-flex; align-items: center; min-height: 32px; gap: 4px; cursor: pointer; white-space: nowrap; }
   .key input { margin: 0; accent-color: var(--primary-color); cursor: pointer; }
   .chip { display: inline-flex; align-items: center; font-size: 12px; font-weight: 500; padding: 2px 10px; border-radius: 999px;
     background: rgba(3,169,244,.14); color: var(--primary-color); white-space: nowrap; }
@@ -7849,11 +7876,11 @@ class PowerEngineEngineCard extends PowerEngineV2Card {
     [[g.buy, `buy above ${v2P(g.buy && g.buy.p, 1)}`, "var(--m-charge)", 50], [g.sell, `sell below ${v2P(g.sell && g.sell.p, 1)}`, "var(--m-export)", 64]].forEach(([l, t, c, y]) => {
       if (!l) return;
       svgEl("rect", { x: l.x - 1, y: 18, width: 2, height: 22, fill: c }, svg);
-      svgEl("text", { x: l.anchor === "end" ? l.x - 4 : l.x + 4, y, "text-anchor": l.anchor, "font-size": 10.5, fill: "var(--secondary-text-color)" }, svg, t);
+      svgEl("text", { x: l.anchor === "end" ? l.x - 4 : l.x + 4, y, "text-anchor": l.anchor, "font-size": 13.5, fill: "var(--secondary-text-color)" }, svg, t);
     });
-    g.ticks.forEach((t, i) => { if (i === 0 || i === g.ticks.length - 1) svgEl("text", { x: t.x, y: 50, "text-anchor": i === 0 ? "start" : "end", "font-size": 9.5, fill: "var(--secondary-text-color)" }, svg, `${t.p}p`); });
+    g.ticks.forEach((t, i) => { if (i === 0 || i === g.ticks.length - 1) svgEl("text", { x: t.x, y: 50, "text-anchor": i === 0 ? "start" : "end", "font-size": 13, fill: "var(--secondary-text-color)" }, svg, `${t.p}p`); });
     svgEl("circle", { cx: g.marker.x, cy: 29, r: 8, fill: "var(--v2-battery)", stroke: "var(--card-background-color, #fff)", "stroke-width": 2 }, svg);
-    svgEl("text", { x: g.marker.x, y: 12, "text-anchor": g.markerAnchor, "font-size": 11.5, "font-weight": 500, fill: "var(--primary-text-color)" }, svg,
+    svgEl("text", { x: g.marker.x, y: 12, "text-anchor": g.markerAnchor, "font-size": 14, "font-weight": 500, fill: "var(--primary-text-color)" }, svg,
       `worth ${v2P(g.marker.p, 1)}${g.marker.off ? " (off the scale)" : ""}`);
   }
 }
@@ -7951,7 +7978,7 @@ class PowerEngineV2PlanCard extends PowerEngineV2Card {
       .tlbox svg { display: block; }
       .tlscroll { overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; min-width: 0; }
       .seg { display: inline-flex; background: var(--secondary-background-color); border-radius: 8px; padding: 3px; gap: 2px; }
-      .seg button { font: inherit; font-size: 13px; font-weight: 500; border: 0; background: none; color: var(--secondary-text-color); padding: 5px 12px; border-radius: 6px; cursor: pointer; }
+      .seg button { font: inherit; font-size: 13px; font-weight: 500; border: 0; background: none; color: var(--secondary-text-color); min-height: 44px; padding: 5px 12px; border-radius: 6px; cursor: pointer; }
       .seg button[aria-pressed="true"] { background: var(--card-background-color); color: var(--primary-text-color); box-shadow: 0 1px 2px rgba(0,0,0,.2); }
       .readout { font-size: 13px; min-height: 2.6em; background: var(--secondary-background-color); border-radius: 8px; padding: 8px 12px; }
       .gap { display: flex; flex-direction: column; gap: 14px; }
@@ -8062,7 +8089,7 @@ class PowerEngineV2PlanCard extends PowerEngineV2Card {
     if (fut.length > 1) svgEl("polyline", { points: poly(fut), fill: "none", stroke: "var(--v2-battery)", "stroke-width": 2, "stroke-dasharray": "6 4" }, svg);
     if (L.floor !== null) {
       svgEl("line", { x1: 0, x2: plotW, y1: yL(L.floor), y2: yL(L.floor), stroke: "var(--m-export)", "stroke-dasharray": "2 4" }, svg);
-      svgEl("text", { x: plotW - 4, y: yL(L.floor) - 4, "text-anchor": "end", "font-size": 10.5, fill: "var(--m-export)" }, svg, `hard floor ${L.floor}%`);
+      svgEl("text", { x: plotW - 4, y: yL(L.floor) - 4, "text-anchor": "end", "font-size": 11, fill: "var(--m-export)" }, svg, `hard floor ${L.floor}%`);
     }
     (hid.has("replan") ? [] : (L.replans || [])).forEach((rh) => svgEl("line", { x1: x(rh), x2: x(rh), y1: G.H - G.B, y2: G.H - G.B + 9, stroke: "var(--primary-text-color)", "stroke-width": 1.5, "stroke-opacity": 0.7 }, svg));
     const nowX = x(L.nowH), nowLabel = `now ${v2Hm(new Date(L.now).toISOString())}`;
@@ -8123,7 +8150,7 @@ class PowerEngineV2PlanCard extends PowerEngineV2Card {
     const host = this.shadowRoot.getElementById("valuemap"), leg = this.shadowRoot.getElementById("vlegend"), ro = this.shadowRoot.getElementById("vreadout");
     if (!host) return;
     host.innerHTML = ""; leg.innerHTML = "";
-    const G = this._geom({ H: 290, T: 10 });
+    const G = this._geom({ H: 290, T: 10, W: Math.max(620, Math.round(host.clientWidth || Math.min(900, window.innerWidth || 900))) });   // drawn at its own size (never under the CSS minimum), so text isn't shrunk
     const spanH = v.layout ? v.layout.spanH : (v.grid.rows * v.grid.stepMs) / HOUR_MS;
     const t0 = v.layout ? v.layout.t0 : v.grid.startMs;
     const x = (h) => G.L + (h / spanH) * (G.W - G.L - G.R);
@@ -8775,14 +8802,15 @@ class PowerEngineV2HistoryCard extends PowerEngineV2Card {
       .picker { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
       .picker input, .picker button { font: inherit; color: var(--primary-text-color); background: var(--card-background-color); border: 1px solid var(--divider-color); border-radius: 6px; }
       .picker input { padding: 6px 8px; }
-      .picker button { min-width: 40px; padding: 6px 10px; font-size: 1.2em; line-height: 1; cursor: pointer; }
+      .picker button { min-width: 44px; min-height: 44px; padding: 6px 10px; font-size: 1.2em; line-height: 1; cursor: pointer; }
+      .picker input { min-height: 44px; }
       .picker button:disabled, .picker input:disabled { opacity: .45; cursor: default; }
       .changes { display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: 4px 12px; font-size: 13px; align-items: baseline; max-height: 320px; overflow-y: auto; }
       .changes .mode { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
       .hbox { display: grid; grid-template-columns: 44px minmax(0, 1fr) 40px; align-items: start; min-width: 0; }
       .hbox svg { display: block; }
       .hscroll { overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; min-width: 0; }
-      details summary { cursor: pointer; font-size: 13px; color: var(--secondary-text-color); }
+      details summary { cursor: pointer; font-size: 13px; line-height: 32px; color: var(--secondary-text-color); }
       .keys .key { justify-content: flex-start; gap: 6px; margin-top: 8px; }
       .keys .key label { border: 1px solid var(--divider-color); border-radius: 999px; padding: 2px 9px; }
       .changes-box .changes { margin-top: 8px; }
@@ -8943,7 +8971,7 @@ class PowerEngineV2HistoryCard extends PowerEngineV2Card {
     }
     if (v.floor) {
       svgEl("line", { x1: 0, x2: plotW, y1: yL(v.floor), y2: yL(v.floor), stroke: "var(--m-export)", "stroke-opacity": 0.8, "stroke-dasharray": "2 5" }, svg);
-      svgEl("text", { x: plotW - 4, y: yL(v.floor) - 4, "text-anchor": "end", "font-size": 10.5, fill: "var(--m-export)" }, svg, `hard floor ${v.floor}%`);
+      svgEl("text", { x: plotW - 4, y: yL(v.floor) - 4, "text-anchor": "end", "font-size": 11, fill: "var(--m-export)" }, svg, `hard floor ${v.floor}%`);
     }
     if (v.dayEndH !== null && v.dayEndH < v.spanH - 0.01) {                 // today runs on into tomorrow: mark midnight
       svgEl("line", { x1: x(v.dayEndH), x2: x(v.dayEndH), y1: topY, y2: base, stroke: "var(--secondary-text-color)", "stroke-width": 1.2, "stroke-opacity": 0.6, "stroke-dasharray": "2 4" }, svg);
@@ -9205,7 +9233,7 @@ class PowerEngineEngineCompareCard extends PowerEngineV2Card {
       table.parts td.worse { color: var(--v2-warn); font-weight: 600; }
       tr.skip td { text-align: left; font-size: 13px; white-space: normal; }
       tfoot td, tfoot th { border-top: 2px solid var(--divider-color); border-bottom: 0; }
-      @media (max-width: 520px) { table { font-size: 12.5px; } th, td { padding: 6px 5px; } thead th { font-size: 10.5px; } ha-card { padding: 12px; } }
+      @media (max-width: 520px) { table { font-size: 12.5px; } th, td { padding: 6px 5px; } thead th { font-size: 11px; } ha-card { padding: 12px; } }
     </style>
     <ha-card>
       ${this._config && this._config.shared ? (v.running ? '<div class="head"><span class="chip muted">Running now</span></div>' : "") : `<div class="head"><span class="title">Engines compared, same day</span>${v.running ? '<span class="chip muted">Running now</span>' : ""}</div>`}
@@ -9321,7 +9349,7 @@ class PowerEngineEventsCard extends PowerEngineV2Card {
       tr.why td { white-space: normal; text-align: left; background: var(--secondary-background-color, transparent); }
       table.parts { width: auto; max-width: 100%; margin: 4px 0; }
       table.parts th, table.parts td { padding: 3px 10px 3px 0; }
-      @media (max-width: 520px) { table { font-size: 12.5px; } th, td { padding: 6px 5px; } thead th { font-size: 10.5px; } ha-card { padding: 12px; } }
+      @media (max-width: 520px) { table { font-size: 12.5px; } th, td { padding: 6px 5px; } thead th { font-size: 11px; } ha-card { padding: 12px; } }
     </style>
     <ha-card>
       ${this._periodLine(states, s && s.attributes, v.name)}
@@ -9640,7 +9668,7 @@ class PowerEngineChartCard extends PowerEngineV2Card {
     if (!width && typeof ResizeObserver !== "undefined") return;       // not laid out yet: the observer draws it once it has a width
     this._drawnWidth = width || 800;
     const hidden = this._hidden(this._def);
-    const model = chartModel(this._def, attrs, { width: this._drawnWidth, hidden, height: this._config.height, compact: this._config.compact });
+    const model = chartModel(this._def, attrs, { width: Math.max(260, this._drawnWidth - 34), hidden, height: this._config.height, compact: this._config.compact });
     const keys = model.series.filter((s) => s.type !== "hidden");
     this.shadowRoot.innerHTML = `<style>${V2_CSS}
       .cwrap { position: relative; touch-action: pan-y; }
@@ -9684,11 +9712,11 @@ class PowerEngineChartCard extends PowerEngineV2Card {
       if (s.type === "line" || s.width) {
         if (s.width !== 0) svgEl("path", { d: s.d, fill: "none", stroke: s.color, "stroke-width": s.width || 2, "stroke-opacity": s.type === "area" ? 1 : (s.opacity || 1), "stroke-dasharray": s.dash ? String(s.dash) : "none", "stroke-linejoin": "round" }, plot);
       }
-      if (s.labels) s.px.forEach((q, i) => svgEl("text", { x: q[0], y: q[1] - 6, "text-anchor": "middle", "font-size": 10, fill: s.color }, plot, `${Math.round(s.pts[i][1])}%`));
+      if (s.labels) s.px.forEach((q, i) => svgEl("text", { x: q[0], y: q[1] - 6, "text-anchor": "middle", "font-size": 11, fill: s.color }, plot, `${Math.round(s.pts[i][1])}%`));
     });
     if (model.nowX !== null) {
       svgEl("line", { x1: model.nowX, x2: model.nowX, y1: P.y0, y2: P.y1, stroke: "var(--primary-text-color)", "stroke-width": 1, "stroke-dasharray": "4 3", "stroke-opacity": 0.6 }, svg);
-      svgEl("text", { x: model.nowX + 4, y: P.y0 + 10, "font-size": 10.5, fill: muted }, svg, "Now");
+      svgEl("text", { x: model.nowX + 4, y: P.y0 + 10, "font-size": 11, fill: muted }, svg, "Now");
     }
     const cursor = svgEl("line", { x1: 0, x2: 0, y1: P.y0, y2: P.y1, stroke: "var(--primary-text-color)", "stroke-width": 1, "stroke-opacity": 0.5, visibility: "hidden" }, svg);
     const cover = svgEl("rect", { x: P.x0, y: P.y0, width: P.x1 - P.x0, height: P.y1 - P.y0, fill: "transparent" }, svg);
@@ -9838,7 +9866,7 @@ class PowerEngineFlowCard extends PowerEngineV2Card {
       .ln.moving.rev { animation-direction: reverse; }
       @keyframes pe-flow { to { stroke-dashoffset: -14; } }
       @media (prefers-reduced-motion: reduce) { .ln.moving { animation: none; stroke-dasharray: none; } }
-      .nv { font-size: 15px; font-weight: 600; } .ns { font-size: 11.5px; } .nn { font-size: 11px; }
+      .nv { font-size: 16px; font-weight: 600; } .ns { font-size: 13.5px; } .nn { font-size: 13.5px; }
       text { paint-order: stroke; stroke: var(--card-background-color, #fff); stroke-width: 5px; stroke-linejoin: round; }   /* a halo, so a line behind a label does not strike it out */
     </style><ha-card><svg viewBox="0 0 420 340" role="img" aria-label="Energy flow: solar, battery, grid, home and car"></svg></ha-card>`;
     const svg = this.shadowRoot.querySelector("svg");

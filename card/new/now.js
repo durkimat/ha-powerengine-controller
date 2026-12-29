@@ -143,7 +143,7 @@ const PE_NOW_CSS = `
   .price { padding: 10px 16px 0; font-size: 14px; }
   .price:empty { display: none; }
   .opts { display: flex; justify-content: flex-end; gap: 4px; padding: 4px 8px 6px; }
-  .opts button { border: 0; background: none; padding: 8px; color: var(--secondary-text-color); font: inherit; font-size: 12px; cursor: pointer; }
+  .opts button { border: 0; background: none; padding: 8px; min-height: 44px; color: var(--secondary-text-color); font: inherit; font-size: 12px; cursor: pointer; }
 `;
 
 const PE_LABEL_IDS = { solar: PE_NOW_IDS.solar, home: PE_NOW_IDS.home, grid: PE_NOW_IDS.grid, car: PE_NOW_IDS.car, battery: PE_NOW_IDS.soc };
