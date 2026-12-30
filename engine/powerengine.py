@@ -5104,7 +5104,9 @@ class Engine:
         for target in targets:
             try:
                 engine = self._engine_name() if self.cfg is not None and not self._demo else None
-                if sync_dashboard(target, card=self._energy_flow_card(), names=self._names(), engine=engine):
+                loads = self.cfg.free_power_loads if self.cfg is not None else ()
+                if sync_dashboard(target, card=self._energy_flow_card(), names=self._names(), engine=engine,
+                                  loads=loads):
                     self.log(f"Dashboard updated: {target} (refresh the PowerEngine dashboard to see it)")
                 new = self.cfg is not None and self.cfg.features.get("new_dashboard", False)
                 if sync_new_dashboard(target, new):

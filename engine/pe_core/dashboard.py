@@ -17,6 +17,7 @@ SOURCE = os.path.join(os.path.dirname(os.path.dirname(__file__)), "dashboard", "
 
 BEGIN_MARKER = "# BEGIN energy-flow (generated from your configuration; edits here are replaced)"
 END_MARKER = "# END energy-flow"
+LOADS_MARKER = "# free-power-loads"      # replaced by a tile per free-power switch; never written out
 VIEW_MARKS = ("# BEGIN view-engine-", "# END view-engine-")      # round an engine page; never written out
 NEW_FILE = "dashboard-new.yaml"      # the redesigned dashboard (newdash.py), written only while it is switched on
 
@@ -53,6 +54,32 @@ def energy_flow_card(plants, capacity_wh, reserve_soc, has_ev, indent: str = "  
     return "\n".join(lines) + "\n"
 
 
+def free_load_tiles(loads, indent: str) -> list[str]:
+    """A tile for each switch run on free power (`cfg.free_power_loads`), shown only while a session is running and the
+    switch is on. The icon does nothing when tapped, so a touch can't turn the device off."""
+    i2, i4, i6 = indent + "  ", indent + "    ", indent + "      "
+    lines = []
+    for load in loads:
+        lines += [f"{indent}- type: tile", f"{i2}entity: {load.entity}"]
+        if load.name:
+            lines.append(f"{i2}name: {json.dumps(load.name, ensure_ascii=False)}")
+        lines += [f"{i2}color: green", f"{i2}grid_options: {{columns: 3}}", f"{i2}icon_tap_action: {{action: none}}",
+                  f"{i2}visibility:",
+                  f"{i4}- condition: state", f"{i6}entity: sensor.pe_state_free_power", f"{i6}state: Free power now",
+                  f"{i4}- condition: state", f"{i6}entity: {load.entity}", f'{i6}state: "on"']
+    return lines
+
+
+def _with_loads(text: str, loads) -> str:
+    out = []
+    for line in text.split("\n"):
+        if line.strip() == LOADS_MARKER:
+            out += free_load_tiles(loads, line[:len(line) - len(line.lstrip())])
+        else:
+            out.append(line)
+    return "\n".join(out)
+
+
 def _splice(text: str, card: str) -> str:
     """Replace the lines between the BEGIN/END markers (kept as-is) with `card`'s lines."""
     lines = text.split("\n")
@@ -72,16 +99,17 @@ def _without_view(text: str, engine: str) -> str:
 
 
 def render(text: str, card: str | None = None, names: dict[str, str] | None = None,
-           engine: str | None = None) -> str:
+           engine: str | None = None, loads=()) -> str:
     """The shipped dashboard as written to HA: the Energy flow card spliced in, then every `<<term>>` placeholder
     replaced by the user's supplier or device name (an unknown placeholder raises, so it can't ship). With `engine`
-    ("v1" or "v2": the one in use) the other engine's page is left out, so there is one Engine tab."""
+    ("v1" or "v2": the one in use) the other engine's page is left out, so there is one Engine tab.
+    `loads` (`cfg.free_power_loads`) get a tile each."""
     if card is not None:
         text = _splice(text, card)
     if engine in ("v1", "v2"):
         text = _without_view(text, "v2" if engine == "v1" else "v1")
     text = "\n".join(ln for ln in text.split("\n") if not ln.strip().startswith(VIEW_MARKS))
-    return fill(text, names)
+    return _with_loads(fill(text, names), loads)      # after fill: a device's name is the owner's own text
 
 
 def sync_new_dashboard(target: str, wanted: bool) -> bool:
@@ -110,13 +138,13 @@ def sync_new_dashboard(target: str, wanted: bool) -> bool:
 
 
 def sync_dashboard(target: str, source: str = SOURCE, card: str | None = None,
-                   names: dict[str, str] | None = None, engine: str | None = None) -> bool:
+                   names: dict[str, str] | None = None, engine: str | None = None, loads=()) -> bool:
     """Copy the shipped dashboard to `target` if it differs. With `card` (the Energy flow card's YAML, from
     `energy_flow_card`), the text between the markers is replaced with it first; `<<term>>` placeholders are filled
-    from `names` (the current names map by default); with `engine`, only that engine's page is kept. Returns True if
-    written."""
+    from `names` (the current names map by default); with `engine`, only that engine's page is kept; `loads` get a tile
+    each. Returns True if written."""
     with open(source, encoding="utf-8") as fh:
-        wanted = render(fh.read(), card, names, engine)
+        wanted = render(fh.read(), card, names, engine, loads)
     try:
         with open(target, encoding="utf-8") as fh:
             if fh.read() == wanted:
