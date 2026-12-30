@@ -2,6 +2,13 @@
 
 Every release lists **Behaviour changes** (anything that changes what PowerEngine does to your system) first.
 
+## 0.9.289 (beta)
+
+### Behaviour changes
+
+- The Now page shows a tile for each switch you run on free power (an immersion heater, say) while a free-power session is running and that switch is on. It hides the rest of the time, and tapping its icon does not switch the device off.
+- No change to planning or inverter control.
+
 ## 0.9.288 (beta)
 
 ### Behaviour changes
