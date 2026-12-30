@@ -3,6 +3,8 @@ import re
 
 import yaml
 
+from pe_core import newdash
+from pe_core.config import FreeLoad
 from pe_core.dashboard import SOURCE, sync_dashboard
 from pe_core.entities import ENTITIES
 
@@ -281,3 +283,22 @@ def test_engine_v2_page_has_one_chart_and_the_value_map_without_the_timeline():
     assert page.count("custom:powerengine-v2-history-card") == 1
     assert page.index("powerengine-v2-history-card") < page.index("powerengine-v2-plan-card")
     assert "timeline: false" in page
+
+
+def test_free_power_switches_get_a_tile_shown_only_while_on_in_a_session(tmp_path):
+    loads = (FreeLoad("switch.immersion_heater", "Immersion <<heater>>"), FreeLoad("input_boolean.dryer"))
+    target = tmp_path / "dashboard.yaml"
+    assert sync_dashboard(str(target), loads=loads) is True
+    text = target.read_text()
+    assert "# free-power-loads" not in text
+    views = yaml.safe_load(text)["views"]
+    tiles = [c for s in views[0]["sections"] for c in s["cards"]
+             if c.get("entity") in ("switch.immersion_heater", "input_boolean.dryer")]
+    assert [t.get("name") for t in tiles] == ["Immersion <<heater>>", None]     # the owner's words; else HA's name
+    assert tiles[0]["icon_tap_action"] == {"action": "none"}
+    assert [(v["entity"], v["state"]) for v in tiles[0]["visibility"]] == [
+        ("sensor.pe_state_free_power", "Free power now"), ("switch.immersion_heater", "on")]
+    new = yaml.safe_load(newdash.render(text))["views"][0]
+    assert str(new).count("'entity': 'switch.immersion_heater'") == 2           # the tile and its own condition
+    assert sync_dashboard(str(target), loads=()) is True                        # taken off the setting: tiles go
+    assert "immersion" not in target.read_text()

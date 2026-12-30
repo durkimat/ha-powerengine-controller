@@ -176,6 +176,7 @@ views:
               - condition: state
                 entity: sensor.pe_state_free_power
                 state_not: Free power now
+          # free-power-loads
           # before there is a config there is nothing to check yet
           - type: tile
             entity: sensor.pe_diag_health
